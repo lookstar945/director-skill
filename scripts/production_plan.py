@@ -8,9 +8,6 @@ import json
 from pathlib import Path
 import re
 
-import storyproof
-import storylink
-import vfxcheck
 import editfx
 import promptcheck
 import providers
@@ -165,6 +162,7 @@ def compile_plan(source, profiles, *, performance=None):
     if "dimensions" in data:
         import dimensions
         sizing=dimensions.prepare(data)
+        data['_sizes']=sizing
     palette=data.get("design",{})
     for token,value in palette.items():
         require(ID.fullmatch(token) and label(value),"造型、美术或道具设定应为可见特征短句")
@@ -175,6 +173,15 @@ def compile_plan(source, profiles, *, performance=None):
         if job.get("kind")=="image":
             require("{{" not in text and "}}" not in text,"未解析图片变量")
         job["prompt"]=text
+    if "layouts" in data.get("shotmap",{}):
+        import atmosphere, shotmap
+        atmosphere.dependencies(data["jobs"],shotmap.resolve(data))
+    if "scene_states" in data.get("shotmap",{}):
+        import shotmap
+        shotmap.scene_handoff(data,profiles=profiles)
+    if "entity_states" in data.get("shotmap",{}):
+        import entity_handoff, shotmap
+        entity_handoff.check(data,shotmap.resolve(data),profiles=profiles)
     roots={}
     identities={}
     graph={}
@@ -189,6 +196,13 @@ def compile_plan(source, profiles, *, performance=None):
         else:
             require(label(j.get("prompt")),name+" 缺内容")
             require(j.get("route") in profiles,name+" 未指定有效入口")
+        if "frame_origin" in j:
+            origin=j["frame_origin"]
+            require(j.get("role")=="frame" and j["kind"]=="image" and "file" in j
+                    and isinstance(origin,dict) and origin.get("job") in j.get("wait_for",[])
+                    and jobs.get(origin["job"],{}).get("kind")=="video"
+                    and all(label(origin.get(f)) for f in ("observed","image","source"))
+                    and number(origin["pts"])>=0,name+" 继承帧需保留来源、版本和观察记录")
         if j["kind"]=="image":
             validate_image(name,j,jobs,data.get("prop_default","single"))
             if j["role"] in ("character","prop","scene"):
@@ -361,9 +375,15 @@ def compile_plan(source, profiles, *, performance=None):
                 needed.update(graph[name])
         unused=[n for n in jobs if n not in needed and "file" not in jobs[n]]
         require(not unused,"删除未采用的生成任务 "+str(unused))
-    storyproof.review(data, rows if "edit" in data else None)
-    storylink.review_locks(data, spec if "edit" in data else None, rows if "edit" in data else None)
-    vfxcheck.review(data)
+    if "direction" in data:
+        import storyproof
+        storyproof.review(data, rows if "edit" in data else None)
+    if "locks" in data:
+        import storylink
+        storylink.review_locks(data, spec if "edit" in data else None, rows if "edit" in data else None)
+    if "vfx" in data:
+        import vfxcheck
+        vfxcheck.review(data)
     bodies={}
     if "shotmap" in data:
         import shotmap
@@ -400,7 +420,7 @@ def compile_plan(source, profiles, *, performance=None):
             blocking.check(data,bodies,profiles)
     if "inspection" in data:
         import inspection
-        inspection.audit(data)
+        data['_inspection']=inspection.audit(data)
         if "conform" in data["inspection"]:
             from conform import windows
             require("edit" in data,"按时码终验须有剪辑计划")

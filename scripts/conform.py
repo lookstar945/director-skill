@@ -53,7 +53,10 @@ def windows(log, spec, rows, data=None):
         import shortform
         shortform.timeline(data,result,spec["target"])
     if data is not None and "previs" in data:
-        stamp=digest([data["previs"],data.get("dimensions")])
+        basis=[data["previs"],data.get("dimensions")]
+        if "layouts" in data.get("shotmap",{}):
+            basis.append(data["shotmap"])
+        stamp=digest(basis)
         for entry in result.values():
             entry["previs_basis"]=stamp
     return result

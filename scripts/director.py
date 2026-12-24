@@ -297,6 +297,9 @@ class Project:
         try:
             if "file" in j:
                 path=local(self.base,j["file"])
+                if "frame_origin" in j:
+                    import framepick
+                    framepick.verify(self,j,path)
                 self.accept(key,path)
                 return
             p=self.profiles[j["route"]]
@@ -412,6 +415,15 @@ class Project:
             return musicprobe.audition(path,length,hit,opts.get("shape","any"))
         require(self.jobs[key]["kind"]=="video","仅分析视频或配乐")
         folder=self.media/uuid.uuid4().hex
+        require("guards" not in opts or "handoff" in opts,"状态比对需要 handoff")
+        if "handoff" in opts or "use_frame" in opts:
+            import framepick
+            require(not ("handoff" in opts and "use_frame" in opts),"先抽帧，再按观察拟稿")
+            if "use_frame" in opts:
+                return framepick.propose(self,key,path,opts["use_frame"])
+            report=framepick.scan(path,folder,opts["handoff"],opts.get("regions"),opts.get("tracks"),opts.get("guards"),self)
+            require(report["sha256"]==r["sha256"],"视频已变，重查版本")
+            return dict(folder=str(folder.relative_to(self.base)),index=str(folder/"frames.json"),**report)
         n=sourceview.scan(path,folder,opts.get("step",1.),0,None,opts.get("edges",[]))
         return dict(frames=n,index=str(folder/"index.json"))
 
@@ -646,9 +658,9 @@ def execute(action,base=None,**args):
         if "inspection" in pr.data:
             import inspection
             if action=="claim" or (action=="run" and args.get("submit",0)>0):
-                inspection.gate(pr.data,"shoot")
+                inspection.gate(pr.data,"shoot",report=pr.data["_inspection"])
             if action in ("finish","export"):
-                inspection.gate(pr.data,"finish")
+                inspection.gate(pr.data,"finish",report=pr.data["_inspection"])
                 if pr.data["inspection"].get("require_heard"):
                     require(pr.db.get("current",{}).get("transcript_checked") and
                             not pr.db["current"].get("differences"),"请提交本版实听记录并处理台词差异")

@@ -113,14 +113,35 @@ def summary(report):
             row["low"]=min(row["low"],value)
             row["high"]=max(row["high"],value)
             row["min_gap"]=min(row["min_gap"],s["gap"])
+    positions=[]
+    if report.get("layout"):
+        prev=None
+        for frame in report["frames"]:
+            air=frame.get("environment",{})
+            key=frame["shot"],frame["stage"],air.get("state"),air.get("facts")
+            if key==prev:
+                continue
+            prev=key
+            visible={name:[round(x,4) for x in p] for name,p in frame["uv"].items()
+                     if p and all(0<=x<=1 for x in p) and not frame["blocked"][name]}
+            positions.append(dict(**({"environment":air} if air else {}),shot=key[0],stage=key[1],at=frame["t"],visible=visible,
+                                  blocked={k:v for k,v in frame["blocked"].items() if v}))
     return dict(title=report["title"],samples=len(report["frames"]),issues=report["issues"],
-                comparisons=list(stats.values()))
+                **({"positions":positions} if positions else {}),
+                comparisons=list(stats.values()),**({"survey":report["survey"]} if report.get("survey") else {}))
 
 
 def boards(plan):
     docs=plan["previs"]
     require(isinstance(docs,list) and docs,"previs 需为非空场次列表")
+    if "layouts" in plan.get("shotmap",{}):
+        import multiview
+        docs=multiview.bind(plan,docs)
     for doc in docs:
+        require(("air_phases" in doc and "environment" in doc and "layouts" in plan.get("shotmap",{}))
+                or ("air_phases" not in doc and "environment" not in doc and
+                    not any("air" in b or "air_proof" in b for b in doc["beats"]) and
+                    not any("env_switch" in cam for cam in doc["shots"])),"环境检查必须绑定共享布局")
         require("dimensions" not in doc,"工程排练沿用顶层 dimensions")
         yield dict(doc,dimensions=plan.get("dimensions"))
 
@@ -158,6 +179,19 @@ def audit(data,bodies):
             require(math.isclose(end,cam["end"],abs_tol=1e-6),sid+" 机位切换时间与分镜不符")
             require(label(cam.get("cue")) and cam["cue"] in bodies[sid] and
                     cam["cue"] in data["jobs"][shot["job"]]["prompt"],sid+" 预演机位未落到本镜提交正文")
+            air_cursor=0
+            for beat in sorted(doc["beats"],key=lambda b:b["span"][0]):
+                if "air_proof" in beat and start<=beat["span"][0]<end:
+                    proof=beat["air_proof"]
+                    offset=bodies[sid].find(proof,air_cursor)
+                    require(offset>=0,sid+" 环境证据缺失或顺序错误")
+                    air_cursor=offset+len(proof)
+                    require(beat["span"][1]<=end and label(proof) and proof in bodies[sid] and
+                            proof in data["jobs"][shot["job"]]["prompt"],sid+" 环境证据未落到对应镜内")
+                if "layout_proof" in beat and start<=beat["span"][0]<end:
+                    proof=beat["layout_proof"]
+                    require(beat["span"][1]<=end and label(proof) and proof in bodies[sid] and
+                            proof in data["jobs"][shot["job"]]["prompt"],sid+" 空间关系证据未落到对应镜内")
             if link is not None:
                 step=chain["steps"][sid]
                 if step["mode"]!="pause":

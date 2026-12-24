@@ -38,28 +38,9 @@ def track(values, start, end):
     return sample
 
 
-def project(at, aim, angle, aspect, ortho_width=None):
-    # Fixed world up, no roll. Positive depth in front of camera.
-    dx,dy,dz = (b-a for a,b in zip(at, aim))
-    h = math.hypot(dx,dy)
-    need(h > 1e-7, "视向不能垂直或重合")
-    if ortho_width is None:
-        need(5 <= number(angle) <= 160, "水平视角限 5–160 度")
-    else:
-        need(angle is None and number(ortho_width)>0,"正交取景宽度应为正，不同时填水平视角")
-    d = math.hypot(h,dz)
-    f = 1/ortho_width if ortho_width else .5/math.tan(math.radians(angle/2))
-
-    def screen(p):
-        x,y,z = (a-b for a,b in zip(p,at))
-        along = (x*dx+y*dy)/h
-        depth = (along*h+z*dz)/d
-        if depth <= 1e-6:
-            return None
-        if ortho_width:
-            depth=1
-        return [.5+f*(x*dy-y*dx)/h/depth, .5-f*aspect*(z*h-along*dz)/d/depth]
-    return screen
+def project(at, aim, angle, aspect, ortho_width=None, up=None):
+    from multiview import camera
+    return camera(at,aim,angle,aspect,ortho_width,[0,0,1] if up is None else up)
 
 
 def inside(p, rect=(0,0,1,1)):
@@ -91,8 +72,12 @@ def simulate(doc):
     need(isinstance(labels,dict) and all(k in points and isinstance(v,str) and v.strip()
          for k,v in labels.items()),"显示名称需对应有效点位")
     boxes = doc.get("boxes",[])
+    phases=doc.get("phases",[])
+    need(phases or not any("stages" in box for box in boxes),"阶段遮挡需要绑定场景布局")
     for box in boxes:
         corners(box)
+        if "follow" in box:
+            need(box["follow"] in points,"移动遮挡物缺定位点")
         need(isinstance(box["name"],str) and box["name"].strip(), "遮挡物缺名")
     need(len(set(b["name"] for b in boxes)) == len(boxes), "遮挡物重名")
     checks = []
@@ -103,6 +88,8 @@ def simulate(doc):
         seen = beat.get("show",[])
         hide = beat.get("hide",[])
         perspective.parse(beat,lines)
+        for key,wall in beat.get("behind",{}).items():
+            need(key in hide and wall in {v["name"] for v in boxes},"指定遮挡须登记隐藏点与遮挡物")
         need(all(isinstance(g,list) for g in (seen,hide)) and (seen+hide or beat.get("compare")) and
              set(seen+hide) <= points.keys() and not set(seen)&set(hide), "可见与隐藏要求无效")
         for left,right,gap in beat.get("order",[]):
@@ -150,15 +137,39 @@ def simulate(doc):
             cam = at(t)
             target = aim(t)
             hfov=first+(last-first)*(i-start)/(finish-start) if isinstance(angle,list) else angle
-            screen=project(cam,target,hfov,width/height,ortho)
+            up=shot.get("up",[0,0,1])
+            screen=project(cam,target,hfov,width/height,ortho,up)
+            stage=next((v for begin,v in reversed(phases) if begin<=t+1e-8),None)
+            solids=[box for box in boxes if "stages" not in box or stage in box["stages"]]
             projection=[]
             world = {k:v(t) for k,v in points.items()}
             uv = {k:screen(v) for k,v in world.items()}
-            blocked = {k:[box["name"] for box in boxes if intersects(cam,v,box)]
-                       for k,v in world.items()}
+            moving={}
+            silhouettes=[]
+            shifts={}
+            actual=[]
+            for box in solids:
+                if "follow" in box:
+                    k=box["follow"]
+                    shifts[box["name"]]=[x-y for x,y in zip(points[k]((i+1)/fps),world[k])]
+                    box=dict(box,base=[x+y for x,y in zip(world[k],box["base"])])
+                    moving[box["name"]]=box["base"]
+                actual.append(box)
+                if phases:
+                    polygon=[screen(v) for v in corners(box)]
+                    if all(p is not None for p in polygon):
+                        silhouettes.append(dict(points=polygon,actor="follow" in box))
+            blocked = {k:[box["name"] for box in actual if k!=box.get("follow")
+                          and intersects(screen.origin(v),v,box)] for k,v in world.items()}
             errors,notes = [],[]
-            for box in boxes:
-                if intersects(cam,at((i+1)/fps),box):
+            for box in actual:
+                shift=shifts.get(box["name"],(0,0,0))
+                def relative(p):
+                    return [x-y for x,y in zip(p,shift)]
+                for key in doc.get("walkers",[]):
+                    if key!=box.get("follow") and intersects(world[key],relative(points[key]((i+1)/fps)),box):
+                        errors.append(key+" 路径穿入"+box["name"])
+                if intersects(cam,relative(at((i+1)/fps)),box):
                     errors.append("机位路径穿入"+box["name"])
             if not any(lo<=i<hi for lo,hi,_ in checks):
                 errors.append('此时段未设置画面要求')
@@ -173,9 +184,15 @@ def simulate(doc):
                     if last_side.get(axis,side)!=side:
                         errors.append(axis+" 换侧，核画内过轴或重建关系")
                     last_side[axis]=side
+            env=None
+            if "environment" in doc:
+                import atmosphere
+                env=atmosphere.sample(doc,t,screen,world,actual)
             for lo,hi,beat in checks:
                 if not lo<=i<hi:
                     continue
+                if env:
+                    atmosphere.check(beat,env,errors)
                 notes.append(beat["name"])
                 perspective.observe(beat,lines,world,uv,blocked,width/height,safe,errors,projection)
                 for k in beat.get("show",[]):
@@ -188,6 +205,9 @@ def simulate(doc):
                 for k in beat.get("hide",[]):
                     if inside(uv[k]) and not blocked[k]:
                         errors.append(k+" 不应入画")
+                for key,wall in beat.get("behind",{}).items():
+                    if not inside(uv[key]) or wall not in blocked[key]:
+                        errors.append(key+" 必须在画框内被"+wall+"遮挡")
                 for x,y,gap in beat.get("order",[]):
                     if inside(uv[x]) and inside(uv[y]) and uv[y][0]-uv[x][0] < gap:
                         errors.append(x+" 与 "+y+" 左右颠倒或间距不足")
@@ -205,11 +225,12 @@ def simulate(doc):
                     issues.append(active[msg])
                 active[msg]["to"]=(i+1)/fps
             active = {m:active[m] for m in errors}
-            frames.append(dict(t=t,shot=shot["name"],at=cam,aim=target,angle=hfov,ortho=ortho,projection=projection,
-                               axis=axis,world=world,uv=uv,blocked=blocked,notes=notes,errors=errors))
+            frames.append(dict(**({"environment":env} if env else {}),t=t,shot=shot["name"],at=cam,aim=target,angle=hfov,ortho=ortho,projection=projection,
+                               axis=axis,up=up,stage=stage,moving=moving,silhouettes=silhouettes,world=world,uv=uv,blocked=blocked,notes=notes,errors=errors))
         start=finish
         active.clear()
-    return dict(title=doc.get("title","镜头排练"),fps=fps,format=[width,height],safe=safe,
+    from multiview import survey
+    return dict(layout=bool(phases),basis=doc.get("basis",""),survey=survey(doc,frames),title=doc.get("title","镜头排练"),fps=fps,format=[width,height],safe=safe,
                 axes=axes,boxes=boxes,issues=issues,frames=frames,rulers=lines,labels=labels)
 
 

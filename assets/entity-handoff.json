@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "brief": "石门夹断剑锋，阿岚伤后把剑交给阿青。占位图须换成实物。",
+  "adapters": {
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "项目参考视频入口",
+      "mode": "reference",
+      "images": 2,
+      "native": true,
+      "max_seconds": 10
+    }
+  },
+  "jobs": {
+    "lan": {
+      "kind": "image",
+      "role": "character",
+      "subject": "阿岚",
+      "stage": "base",
+      "file": "inputs/lan.png"
+    },
+    "hurt": {
+      "kind": "image",
+      "role": "character",
+      "subject": "阿岚",
+      "stage": "伤后",
+      "file": "inputs/hurt.png"
+    },
+    "sword": {
+      "kind": "image",
+      "role": "prop",
+      "subject": "青剑",
+      "stage": "base",
+      "file": "inputs/sword.png"
+    },
+    "half": {
+      "kind": "image",
+      "role": "prop",
+      "subject": "青剑",
+      "stage": "折断",
+      "file": "inputs/half.png"
+    },
+    "hit": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "cast": {
+        "阿岚": "lan"
+      },
+      "refs": {
+        "@图片1": "lan",
+        "@图片2": "sword"
+      },
+      "beats": [
+        {
+          "action": 4,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 阿岚的脸与衣袖。@图片2 青剑的形状和长度。\n【逐镜演绎】\n镜1｜0–6秒 桥头侧面中景，阿岚右袖齐整，阿岚左手握剑，剑尖完整。石门猛然压下，擦过右臂，夹断剑锋。阿岚右袖裂开，右臂垂下，剑身只剩半截。碎刃滑出门缝。"
+    },
+    "pass_on": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "cast": {
+        "阿岚": "hurt"
+      },
+      "refs": {
+        "@图片1": "hurt",
+        "@图片2": "half"
+      },
+      "beats": [
+        {
+          "action": 4,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 阿岚的脸与衣袖。@图片2 青剑的形状和长度。\n【逐镜演绎】\n镜1｜0–6秒 反打靠近剑柄，阿岚右袖裂开，右臂垂下。剑身只剩半截，阿岚左手握剑。阿青靠近，右手扣稳柄尾，阿岚松开左手。阿青右手持剑，转身护住阿岚。"
+    },
+    "returning": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "cast": {
+        "阿岚": "hurt"
+      },
+      "refs": {
+        "@图片1": "hurt",
+        "@图片2": "half"
+      },
+      "beats": [
+        {
+          "action": 4,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 阿岚的脸与衣袖。@图片2 青剑的形状和长度。\n【逐镜演绎】\n镜1｜0–6秒 石巷尽头回望，阿青右手持剑，剑身只剩半截。阿岚右袖裂开，右臂垂下，用左肩倚住墙面。两人停在檐下。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "当下": {
+        "阿岚外观": "base",
+        "剑身": "base",
+        "剑位": "岚左"
+      }
+    },
+    "shots": [
+      {
+        "id": "hit",
+        "job": "hit",
+        "scene": "桥头",
+        "lane": "当下",
+        "seconds": 6,
+        "start": "桥头侧面中景",
+        "end": "碎刃滑出门缝",
+        "visible": [
+          "阿岚"
+        ],
+        "props": [
+          "青剑"
+        ],
+        "before": {
+          "阿岚外观": "base",
+          "剑身": "base",
+          "剑位": "岚左"
+        },
+        "cause": "石门猛然压下",
+        "after": {
+          "阿岚外观": "伤后",
+          "剑身": "折断"
+        },
+        "state_window": [
+          1,
+          5
+        ]
+      },
+      {
+        "id": "pass_on",
+        "job": "pass_on",
+        "scene": "桥头",
+        "lane": "当下",
+        "seconds": 6,
+        "start": "反打靠近剑柄",
+        "end": "转身护住阿岚",
+        "visible": [
+          "阿岚",
+          "阿青"
+        ],
+        "props": [
+          "青剑"
+        ],
+        "before": {
+          "阿岚外观": "伤后",
+          "剑身": "折断",
+          "剑位": "岚左"
+        },
+        "cause": "阿青靠近",
+        "after": {
+          "剑位": "青右"
+        },
+        "transfer": {
+          "剑位": [
+            "右手扣稳柄尾",
+            "阿岚松开左手"
+          ]
+        },
+        "state_window": [
+          1,
+          5
+        ]
+      },
+      {
+        "id": "returning",
+        "job": "returning",
+        "scene": "石巷",
+        "lane": "当下",
+        "seconds": 6,
+        "start": "石巷尽头回望",
+        "end": "两人停在檐下",
+        "visible": [
+          "阿岚",
+          "阿青"
+        ],
+        "props": [
+          "青剑"
+        ],
+        "before": {
+          "阿岚外观": "伤后",
+          "剑身": "折断",
+          "剑位": "青右"
+        }
+      }
+    ],
+    "entity_states": {
+      "阿岚外观": {
+        "role": "character",
+        "subject": "阿岚",
+        "stages": {
+          "base": {
+            "cue": "阿岚右袖齐整",
+            "refs": [
+              "lan"
+            ]
+          },
+          "伤后": {
+            "cue": "阿岚右袖裂开，右臂垂下",
+            "refs": [
+              "hurt"
+            ],
+            "blocks": [
+              "右手"
+            ],
+            "forbid": [
+              "阿岚右手拔刀",
+              "阿岚抬起右臂"
+            ]
+          }
+        }
+      },
+      "剑身": {
+        "role": "prop",
+        "subject": "青剑",
+        "stages": {
+          "base": {
+            "cue": "剑尖完整",
+            "refs": [
+              "sword"
+            ]
+          },
+          "折断": {
+            "cue": "剑身只剩半截",
+            "refs": [
+              "half"
+            ],
+            "forbid": [
+              "剑尖抵地"
+            ]
+          }
+        }
+      },
+      "剑位": {
+        "role": "prop",
+        "subject": "青剑",
+        "stages": {
+          "岚左": {
+            "cue": "阿岚左手握剑",
+            "grip": [
+              "阿岚",
+              "左手"
+            ]
+          },
+          "青右": {
+            "cue": "阿青右手持剑",
+            "grip": [
+              "阿青",
+              "右手"
+            ]
+          },
+          "落地": {
+            "cue": "断剑落在石阶上"
+          }
+        }
+      }
+    }
+  },
+  "edit": {
+    "target": 15,
+    "story": [
+      "断剑",
+      "换手",
+      "护送"
+    ],
+    "clips": [
+      {
+        "id": "hit",
+        "asset": "hit",
+        "src": [
+          0.5,
+          5.5
+        ],
+        "events": [
+          [
+            "断剑",
+            1,
+            5
+          ]
+        ]
+      },
+      {
+        "id": "pass_on",
+        "asset": "pass_on",
+        "src": [
+          0.5,
+          5.5
+        ],
+        "events": [
+          [
+            "换手",
+            1,
+            5
+          ]
+        ]
+      },
+      {
+        "id": "returning",
+        "asset": "returning",
+        "src": [
+          0.5,
+          5.5
+        ],
+        "events": [
+          [
+            "护送",
+            1,
+            5
+          ]
+        ]
+      }
+    ]
+  }
+}

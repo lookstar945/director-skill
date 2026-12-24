@@ -9,26 +9,54 @@ def h(x):
     return escape(str(x),quote=True)
 
 def snapshot(doc):
+    return describe(doc,*impact.compiled(doc,include_data=True))
+
+
+def focus(data):
+    """Describe actual work, not progress or permission to submit."""
+    jobs=data["jobs"].values()
+    make=any("file" not in j for j in jobs)
+    edit=bool(data.get("edit"))
+    path=("制作与剪接" if edit else "素材与制作") if make else ("已有素材剪接" if edit else "已有素材复核")
+    sm=data.get("shotmap",{})
+    layouts=sm.get("layouts",{})
+    extras=[]
+    checks=[
+        ("剧本映射","direction" in data),("原句锁定",bool(data.get("locks"))),
+        ("风格","treatment" in data),("视效","vfx" in data),
+        ("短叙事","shortform" in data),("还原与交接","flow" in data),
+        ("群戏", "impacts" in sm or any("ensemble" in s for s in sm.get("shots",[]))),
+        ("人物与道具","entity_states" in sm),("场景变化","scene_states" in sm),
+        ("尺度","dimensions" in data or "scale" in sm or "scale_links" in sm),
+        ("机位","previs" in data),("光影与听点",any("environment" in x for x in layouts.values())),
+        ("攻防","combat" in data),("变形","transforms" in data),
+        ("实听",data.get("inspection",{}).get("require_heard")),
+        ("版本对照","conform" in data.get("inspection",{}))]
+    extras.extend(name for name,on in checks if on)
+    return dict(path=path,focus=extras)
+
+
+def describe(doc,data,graph,order):
     plan=doc.get("plan",doc)
-    data,graph,order=impact.compiled(doc,include_data=True)
     jobs=data["jobs"]
     rec=doc.get("records",{})
-    review=inspection.audit(data)
+    review=dict(data["_inspection"]) if "inspection" in data else inspection.audit(data)
+    if "inspection" in data:
+        review["disposition"]=inspection.disposition(data,review)
     if "shortform" in data:
         import shortform
         review["shortform"]=shortform.report(data)
     if "previs" in data:
         review["previs"]=data["_previs"]
     if "dimensions" in data:
-        import dimensions
-        review["dimensions"]=dimensions.calculate(data["dimensions"])
+        review["dimensions"]=data["_sizes"]
     if "flow" in data:
         import flow
         review["flow"]=flow.trace(data,doc)
     if "combat" in data:
         import combat
         review["combat"]=combat.checkpoints(data,review["flow"])
-    return dict(revision=doc.get("revision"),jobs=[
+    return dict(revision=doc.get("revision"),workflow=focus(data),jobs=[
         dict(id=k,kind=jobs[k]["kind"],state=rec.get(k,{}).get("phase","planned"),
              seconds=jobs[k].get("seconds"),needs=sorted(graph[k]))
         for k in order],shots=len(plan.get("shotmap",{}).get("shots",[])),review=review)
@@ -47,9 +75,10 @@ def player(root,record):
     return f'<{tag} controls preload="none" src="{url}"></{tag}>' if tag else ""
 
 def board(doc,root=None,budget=None):
-    info=snapshot(doc)
+    data,graph,order=impact.compiled(doc,include_data=True)
+    info=describe(doc,data,graph,order)
     p=doc.get("plan",doc)
-    jobs=impact.compiled(doc)[0]
+    jobs=data["jobs"]
     issues=info['review']['open']
     import shotmap
     shots=shotmap.resolve(p)["shots"] if "shotmap" in p else []
@@ -60,15 +89,25 @@ def board(doc,root=None,budget=None):
         add(f'<h2 id="{key}">{name}</h2>')
     add('<header><b>CINE / 制片工作台</b><small>只读快照　版本 '+h(info["revision"] or "草稿")+'</small></header>')
     add('<h1>'+h(p.get('brief','未命名')[:88])+'</h1>')
+    work=info["workflow"]
+    add("<p>"+h("　·　".join([work["path"],*work["focus"]]))+"</p>")
+    labels=dict(shoot="阻止新提交和终验",finish="阻止终验",missing_uses="终验缺取舍",
+                major="优先复看",minor="局部建议",note="观察")
+    for key,ids in info["review"].get("disposition",{}).items():
+        add('<p><b>'+labels[key]+'</b>　'+h("、".join(ids))+'</p>')
     add('<div class="stats">')
     for name,n in [("媒体任务",len(jobs)),("已验收",sum(j["state"]=="approved" for j in info["jobs"])),("已登记镜头",len(shots)),("待处理",len(issues))]:
         add(f'<div><strong>{n}</strong>{name}</div>')
-    add('</div><nav><a href="#story">原稿</a><a href="#shots">连戏</a><a href="#jobs">素材与提示词</a><a href="#edit">剪辑</a><a href="#review">审片</a></nav>')
+    narrative=any(p.get(k) for k in ("script","look","design","dimensions","shortform","combat","previs","flow"))
+    tabs=[("story","原稿",narrative),("shots","连戏",shots),("jobs","素材与提示词",True),
+          ("edit","剪辑",clips),("review","审片",True)]
+    add('</div><nav>'+''.join(f'<a href="#{k}">{s}</a>' for k,s,on in tabs if on)+'</nav>')
     if budget:
         import sequence
         r=sequence.plan(budget)
         add(f'<p>离线估算　{len(r["jobs"])} 条　合计 {h(r["cost"])}　风险计数 {r["risk"]}　未查询余额</p>')
-    title("story","01　剧本与设定")
+    if narrative:
+        title("story","剧本与设定")
     if "shortform" in info["review"]:
         arc=info["review"]["shortform"]
         mode={"film":"独立短片","episode":"短剧单集","finale":"终集"}[arc["mode"]]
@@ -84,15 +123,19 @@ def board(doc,root=None,budget=None):
             add("</article>")
         if arc["outgoing"]:
             add("<article>下集承接　"+h(arc["outgoing"]["question"])+"</article>")
-    for key in ("brief","script","look","design"):
+    if len(p.get("brief",""))>88:
+        add('<article>'+h(p["brief"])+'</article>')
+    for key in ("script","look","design"):
         if p.get(key):
             add('<article>'+h(p[key])+'</article>')
     if "dimensions" in p:
-        import dimensions
-        for name,row in dimensions.calculate(p["dimensions"]).items():
+        for name,row in info["review"]["dimensions"].items():
             add('<article><b>'+h(name)+'</b>　'+h(row["text"])+'　前者 / 后者 '+h(round(row["ratio"],4))+'　后者减前者 '+h(row["gap"])+h(p["dimensions"]["unit"])+'</article>')
     for scene in info["review"].get("previs",[]):
         add('<article><b>'+h(scene["title"])+'</b>　机位预演 · '+h(scene["samples"])+' 次采样</article>')
+        for r in scene.get("survey",[]):
+            add("<p>"+h(r["point"])+(" · 推算 " if r["estimate"] else " · 复核 ")+
+                h([round(x,3) for x in r["xyz"]])+" m　视角数 "+h(r["views"])+"</p>")
         for row in scene["comparisons"]:
             add('<p>'+h(row["shot"])+'　'+h(row["a"])+' / '+h(row["b"])+'　实际长度比 '+
                 h(round(row["world"],3))+'　画面比 '+h(round(row["low"],3))+' – '+h(round(row["high"],3))+'</p>')
@@ -110,18 +153,17 @@ def board(doc,root=None,budget=None):
             if "reference_src" in x:
                 add('<p>参考片　'+h(x["reference_src"])+' 秒</p>')
             add('<p>'+h(x["track"])+'　源 '+h(x["src"])+' → '+h(x["clip"])+'　成片 '+h(x["at"])+' 秒</p>')
-    title("shots","02　分镜与连戏")
-    if not shots:
-        add('<small>未使用逐镜登记，见下方任务正文。</small>')
+    if shots:
+        title("shots","分镜与连戏")
     for s in shots:
         use=p.get("inspection",{}).get("uses",{}).get(s["id"],{})
         add(f'<article><b>{h(s["id"])}　{h(s["scene"])} / {h(s["lane"])}</b>　{h(s["job"])} · {h(s["seconds"])} s<p>{h(s["start"])}　→　{h(s["end"])}</p>{h(s.get("before",{}))} → {h(s.get("after",{}))}　{h(use.get("reason","未登记取舍"))}</article>')
-    title("jobs","03　素材与提交正文")
+    title("jobs","素材与提交正文")
     add('<input id="query" placeholder="搜索镜号、素材、状态或提示词" aria-label="筛选任务"><section>')
     names=dict(video="视频",voice="声音",music="音乐",image="图像",approved="已验收",planned="计划",ready="待复核")
     for row in info["jobs"]:
         k=row["id"]
-        j=jobs[k][0]
+        j=jobs[k]
         state=row["state"]
         add(f'<article class="job"><b>{h(k)} · {h(names.get(j["kind"],j["kind"]))}</b>　{h(names.get(state,state))}<p>{h(j.get("subject",j.get("route","已有素材")))}　{h(str(j["seconds"])+" s" if "seconds" in j else "")}</p>')
         add(player(root,doc.get("records",{}).get(k,{})))
@@ -131,15 +173,16 @@ def board(doc,root=None,budget=None):
             add('<details><summary>查看正文</summary>'+h(j["prompt"])+'</details>')
         add('</article>')
     add('</section>')
-    title("edit","04　采用区间")
+    if clips:
+        title("edit","采用区间")
     for c in clips:
         add(f'<article>{h(c["id"])}　{h(c["asset"])}　{h(c["src"])} s　{h(c.get("events",[]))}</article>')
-    if not clips:
-        add('<small>尚未登记剪辑单</small>')
-    title("review","05　问题与复核")
+    title("review","问题与复核")
     for r in p.get("inspection",{}).get("issues",[]):
         add('<article>'+h(' · '.join(str(r.get(k,"")) for k in ("id","level","shot","at","cause","evidence","fix","version","closed")))+'</article>')
-    add('<small>未登记取舍　'+h(info["review"]["unaccounted"])+'　零问题记录不等于影片通过。改稿后重新导出。</small></main>')
+    if shots and not p.get("inspection",{}).get("require_uses") and info["review"]["unaccounted"]:
+        add('<small>可选取舍记录　'+h(info["review"]["unaccounted"])+'</small>')
+    add('<small>此页仅汇总工程记录，实片验收以当前版本为准。改稿后重新导出。</small></main>')
     return ''.join(bits)
 
 if __name__=="__main__":

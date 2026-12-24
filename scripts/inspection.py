@@ -45,9 +45,23 @@ def audit(plan):
                     key+" 实测画面不在所标采用段")
     return dict(open=issues,unaccounted=sorted(shots.keys()-uses.keys()))
 
-def gate(plan,stage):
-    r=audit(plan)
-    blocked=[x["id"] for x in r["open"] if x["level"]=="blocker" and (stage=="finish" or x["stage"]=="shoot")]
+def disposition(plan,report):
+    """One policy for the board and enforcement. Advisory issues never block."""
+    grouped={k:[] for k in ("shoot","finish","major","minor","note")}
+    for row in report["open"]:
+        group=row["stage"] if row["level"]=="blocker" else row["level"]
+        grouped[group].append(row["id"])
+    if plan.get("inspection",{}).get("require_uses"):
+        grouped["missing_uses"]=report["unaccounted"]
+    return {k:v for k,v in grouped.items() if v}
+
+
+def gate(plan,stage,*,report=None):
+    require(stage in ("shoot","finish"),"未知复核阶段")
+    result=disposition(plan,audit(plan) if report is None else report)
+    blocked=result.get("shoot",[])
+    if stage=="finish":
+        blocked=blocked+result.get("finish",[])
     require(not blocked,"未解决的阻断问题 "+str(blocked))
-    if stage=="finish" and plan.get("inspection",{}).get("require_uses"):
-        require(not r["unaccounted"],"镜头缺取舍记录 "+str(r["unaccounted"]))
+    if stage=="finish":
+        require(not result.get("missing_uses"),"镜头缺取舍记录 "+str(result.get("missing_uses")))

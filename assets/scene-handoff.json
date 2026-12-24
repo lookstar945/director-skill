@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "brief": "雷击石桥，反打见断口，追兵被迫停步。示例图片须换成实物。",
+  "adapters": {
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "项目参考视频入口",
+      "mode": "reference",
+      "images": 1,
+      "native": true,
+      "max_seconds": 10
+    }
+  },
+  "jobs": {
+    "bridge": {
+      "kind": "image",
+      "role": "scene",
+      "subject": "石桥",
+      "stage": "base",
+      "file": "inputs/bridge.png"
+    },
+    "strike": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "bridge"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 石桥形态、石狮和桥板位置。\n【逐镜演绎】\n镜1｜0–5秒 岸边全景，北岸石狮旁第三块桥板完好。白雷劈中桥板，石板坠河，第三块桥板只剩半人宽的断口，东沿卡着三角残石。石屑落水。"
+    },
+    "broken": {
+      "kind": "image",
+      "role": "scene",
+      "subject": "石桥",
+      "stage": "断桥",
+      "file": "inputs/broken.png"
+    },
+    "reverse": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "broken"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 石桥形态、石狮和桥板位置。\n【逐镜演绎】\n镜1｜0–5秒 从北岸回望，石狮在近侧，第三块桥板只剩半人宽的断口，东沿卡着三角残石。雷光已退，灰尘顺风变薄，追兵的靴尖在断口前停住。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "当下": {
+        "桥面": "base"
+      }
+    },
+    "scene_states": {
+      "石桥": {
+        "key": "桥面",
+        "stages": {
+          "base": {
+            "cue": "第三块桥板完好",
+            "refs": [
+              "bridge"
+            ]
+          },
+          "断桥": {
+            "cue": "第三块桥板只剩半人宽的断口",
+            "refs": [
+              "broken"
+            ]
+          }
+        }
+      }
+    },
+    "shots": [
+      {
+        "id": "strike",
+        "job": "strike",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "岸边全景",
+        "end": "石屑落水",
+        "before": {
+          "桥面": "base"
+        },
+        "after": {
+          "桥面": "断桥"
+        },
+        "cause": "白雷劈中桥板"
+      },
+      {
+        "id": "reverse",
+        "job": "reverse",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "从北岸回望",
+        "end": "靴尖在断口前停住",
+        "before": {
+          "桥面": "断桥"
+        }
+      }
+    ]
+  }
+}

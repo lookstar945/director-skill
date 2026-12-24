@@ -33,15 +33,103 @@ def resolve(data):
             initial[k]=direction["world"][k]
     return spec
 
+def scene_handoff(data,bodies=None,profiles=None):
+    """Use the existing lane ledger. Only job boundaries replace reference inputs."""
+    spec=resolve(data)
+    rules=spec["scene_states"]
+    jobs=data["jobs"]
+    require(isinstance(rules,dict) and rules,"场景继承规则须非空")
+    require(set(rules)<={s["scene"] for s in spec["shots"]},"未匹配到场景")
+    owners={}
+    for scene,rule in rules.items():
+        key=rule["key"]
+        require(label(key) and key not in owners and rule["stages"],scene+" 需独立状态键和阶段")
+        owners[key]=scene
+        used=set()
+        for stage,r in rule["stages"].items():
+            refs=r.get("refs",[])
+            require(label(stage) and label(r.get("cue")) and isinstance(refs,list),scene+" 缺阶段或可见证据")
+            require(sum(v.get("cue")==r["cue"] for v in rule["stages"].values())==1,scene+" 各阶段需不同的可见证据")
+            for ref in refs:
+                asset=jobs.get(ref,{})
+                require(ref not in used and asset.get("kind")=="image" and asset.get("role") in ("scene","frame")
+                        and (asset["role"]=="frame" or (asset.get("subject")==scene and asset.get("stage","base")==stage)),
+                        scene+" 场景参考版本不符或重复 "+ref)
+                used.add(ref)
+    state={k:dict(v) for k,v in spec["world"].items()}
+    changed={}
+    seen=set()
+    visible_jobs={s["job"] for s in spec["shots"] if not s.get("scene_hidden")}
+    for shot in spec["shots"]:
+        scene,lane,job=shot["scene"],shot["lane"],shot["job"]
+        name=shot["id"]
+        updates=shot.get("after",{})
+        require(all(owners[k]==scene for k in owners.keys() & updates.keys()),name+" 跨场改写场景")
+        if scene not in rules:
+            continue
+        rule=rules[scene]
+        key,stages=rule["key"],rule["stages"]
+        before=state[lane].get(key)
+        after=updates.get(key,before)
+        require(before in stages and after in stages,name+" 场景初态或结果未登记")
+        require(shot.get("before",{}).get(key)==before,name+" 入镜未承接场景 "+str(before))
+        current=jobs[job]
+        if job not in seen:
+            seen.add(job)
+            prior=changed.get((lane,scene))
+            if prior and bodies is None:
+                current["wait_for"]=sorted(set(current.get("wait_for",[]))|{prior})
+            slots=current.get("refs",{})
+            mode=profiles[current["route"]]["mode"] if profiles is not None else current["mode"]
+            refs={v for k,v in slots.items() if not (mode=="ends" and k=="@图片2")}
+            require(refs<=jobs.keys(),name+" 缺参考素材")
+            allowed=set(stages[before].get("refs",[]))
+            versions={x for entry in stages.values() for x in entry.get("refs",[])}
+            attached={x for x in refs if x in versions or
+                      (jobs[x].get("role")=="scene" and jobs[x].get("subject")==scene)}
+            require(attached<=allowed,name+" 误用其他阶段场景参考，当前应为 "+before)
+            if allowed and job in visible_jobs:
+                require(attached,name+" 缺当前场景参考 "+before)
+        if bodies is not None:
+            if current["mode"]=="ends":
+                terminal=current["refs"]["@图片2"]
+                for stage,entry in stages.items():
+                    if terminal in entry.get("refs",[]):
+                        final=next(s for s in reversed(spec["shots"]) if s["job"]==job)
+                        if final is shot:
+                            require(stage==after,name+" 尾帧与落幅状态不符")
+            body=bodies[name]
+            if "scene_hidden" in shot:
+                require(label(shot["scene_hidden"]) and before==after,name+" 遮挡须有原因且不能隐去场景变化")
+            else:
+                for other,entry in stages.items():
+                    if other not in (before,after):
+                        require(entry["cue"] not in body,name+" 正文混入其他场景阶段 "+other)
+                start=body.find(stages[before]["cue"])
+                require(start>=0,name+" 正文缺场景证据 "+before)
+                if before!=after:
+                    cause=body.find(shot["cause"],start+len(stages[before]["cue"]))
+                    require(cause>=0 and body.find(stages[after]["cue"])>=cause,name+" 场景变化缺因果或结果 "+after)
+        if before!=after:
+            changed[lane,scene]=job
+            state[lane][key]=after
+
+
 def validate(data):
     spec=data.get("shotmap")
     if spec is None:
         return
     spec=resolve(data)
+    require("layouts" not in spec or data.get("previs"),"空间布局需绑定 previs 预演")
     shots=spec["shots"]
     ids=[s["id"] for s in shots]
     require(ids and len(ids)==len(set(ids)) and all(map(label,ids)), "镜号为空或重复")
     bodies=bind(data,shots)
+    if "scene_states" in spec:
+        scene_handoff(data,bodies)
+    if "entity_states" in spec:
+        import entity_handoff
+        entity_handoff.check(data,spec,bodies=bodies)
     if "impacts" in spec or any("ensemble" in s for s in shots):
         import ensemble
         ensemble.validate(data,shots,bodies)

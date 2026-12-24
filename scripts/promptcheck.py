@@ -76,6 +76,22 @@ def words(text):
                    if c.isalnum())
 
 
+def shot_gaps(action):
+    """Only reject empty shells and explicit stand-ins. No aesthetic keyword quotas."""
+    markers=list(SHOT.finditer(action))
+    starts=[m.start() for m in markers] or [0]
+    for index,(a,b) in enumerate(zip(starts,starts[1:]+[len(action)]),1):
+        piece=action[a:b]
+        mark=RANGE.match(piece) or SHOT.match(piece)
+        body=piece[mark.end():] if mark else piece
+        body=unicodedata.normalize("NFKC",body)
+        body=re.sub(r"[\s\u200b\ufeff]+","",body).strip(".,:;。…、|—-")
+        if not body or body.casefold() in {
+            "待补","待填写","待补充","待写","待定","同上","其余同上","同前镜","同上一镜",
+            "后续略","略写","此处省略","[待补]","[待填写]","[todo]","[tbd]","[placeholder]"}:
+            yield f"第{index}镜缺独立画面正文或仅有占位，请写明本镜可见内容"
+
+
 def inspect(s, args, planned=None):
     errors = []
     matches = list(HEADER.finditer(s))
@@ -118,6 +134,8 @@ def inspect(s, args, planned=None):
             errors.append(f"{medium}数 {len(ids)} 超过 {limit}")
     end = 0.
     action = s if plain else sections.get("逐镜演绎", "")
+    if action.strip():
+        errors.extend(shot_gaps(action))
     spans = RANGE.findall(action)
     if (spans and len(spans) != len(SHOT.findall(action))) or len(TIMED.findall(action)) != len(spans):
         errors.append("镜时范围残缺或同段混用计时和不计时镜头")

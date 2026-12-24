@@ -45,7 +45,7 @@ def allocate_performance(beats:list[dict], cap:dict, handles:list[float], single
 
 @current_tool
 def check_production(plan:dict) -> dict[str,Any]:
-    """Compile the complete project plan and inspect requests without submitting."""
+    """Compile without submitting. Video checks include empty shots and placeholders. Review intended meaning, staging, lighting, timing and handoffs separately."""
     return execute("plan",plan=plan)
 
 
@@ -87,7 +87,7 @@ def review_media(name:str,items:dict) -> dict[str,Any]:
 
 @current_tool
 def inspect_media(name:str,key:str,options:dict) -> dict[str,Any]:
-    """Video options include edges and step. Music needs length, optional hit and shape."""
+    """Video: edges/step, or handoff [src_in,src_out] with optional regions {label:[x,y,w,h]} or tracks {name:{box:[x,y,w,h],anchors:[{n,box,why}]}}. Optional guards {label:{box or track,start,old:{n or job,box},new:{n or job,box}}} compare two reviewed states from source seconds start to end. After review, use_frame {folder,file,target,slot,observed,states} drafts a pending frame slot update. For a missing stage replace slot with derive {parent,route,keep,change}. Music: length, optional hit and shape."""
     return execute("analyze",project(name),key=key,**options)
 
 
@@ -136,7 +136,7 @@ def preview_revision(name:str,plan:dict) -> dict[str,Any]:
 
 @current_tool
 def inspect_storyboard(plan:dict) -> dict[str,Any]:
-    """Read-only job dependencies, shot coverage, review issues, shortform story path and optional flow from design to final edit windows."""
+    """Read-only workflow focus, job dependencies, shot coverage and issue disposition. Optional shortform and design-to-edit evidence. No media approval."""
     from studio import snapshot
     return snapshot(plan)
 
