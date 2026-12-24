@@ -1,0 +1,340 @@
+{
+  "version": 1,
+  "brief": "同一门槛上的身高与通行演练。数值只作离线示范，未指定为剧情正史。",
+  "dimensions": {
+    "unit": "厘米",
+    "sizes": {
+      "小远站高": 178,
+      "牛头含角站高": 226,
+      "小远足长": 26,
+      "拖鞋可用内长": 27.5,
+      "偏门净高": 210,
+      "牛头俯身最高点": 201,
+      "门槛可用踏面深": 34,
+      "拖鞋外底长": 29
+    },
+    "pairs": {
+      "并立": {
+        "a": "小远站高",
+        "b": "牛头含角站高",
+        "jobs": [
+          "stage",
+          "take"
+        ]
+      },
+      "穿鞋": {
+        "a": "小远足长",
+        "b": "拖鞋可用内长",
+        "gap": [
+          0,
+          2
+        ],
+        "jobs": [
+          "shoe"
+        ]
+      },
+      "直立受阻": {
+        "a": "牛头含角站高",
+        "b": "偏门净高",
+        "gap": [
+          null,
+          -1
+        ],
+        "jobs": [
+          "stage",
+          "take"
+        ]
+      },
+      "俯身通行": {
+        "a": "牛头俯身最高点",
+        "b": "偏门净高",
+        "gap": [
+          5,
+          null
+        ],
+        "jobs": [
+          "take"
+        ]
+      },
+      "踏面": {
+        "a": "拖鞋外底长",
+        "b": "门槛可用踏面深",
+        "gap": [
+          0,
+          null
+        ],
+        "jobs": [
+          "stage"
+        ]
+      }
+    }
+  },
+  "adapters": {
+    "draw": {
+      "driver": "agent",
+      "kind": "image",
+      "model": "offline-art",
+      "images": 1
+    },
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "offline-first",
+      "mode": "first",
+      "images": 1,
+      "max_seconds": 8,
+      "native": false
+    }
+  },
+  "jobs": {
+    "shoe": {
+      "kind": "image",
+      "role": "prop",
+      "subject": "拖鞋",
+      "route": "draw",
+      "reason": "structure",
+      "prompt": "黑色一字拖，鞋床贴脚，{{design:尺度_穿鞋}}，后跟只留窄边。只画鞋，无尺寸标注。"
+    },
+    "stage": {
+      "kind": "image",
+      "role": "frame",
+      "route": "draw",
+      "reason": "scale",
+      "refs": {
+        "@图片1": "shoe"
+      },
+      "prompt": "偏门外正面全景，@图片1 为小远脚下的鞋。小远和牛头并排站直，脚底同高，双脚落在门槛前沿，角尖和门楣完整。{{design:尺度_并立}}。{{design:尺度_直立受阻}}。{{design:尺度_踏面}}。牛角超过横梁下沿，鞋底在石面前后都留窄边。画内无字。"
+    },
+    "take": {
+      "kind": "video",
+      "route": "cam",
+      "refs": {
+        "@图片1": "stage"
+      },
+      "native": false,
+      "seconds": 8,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "beats": [
+        {
+          "action": 1,
+          "read": 0.5
+        },
+        {
+          "action": 1.5,
+          "hold": 0.5
+        },
+        {
+          "action": 1.5,
+          "read": 0.5
+        },
+        {
+          "action": 1,
+          "hold": 0.5
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 门槛前并排的两人及偏门。\n【整体设定】\n{{design:尺度_并立}}。{{design:尺度_直立受阻}}。{{design:尺度_俯身通行}}。\n【逐镜演绎】\n镜1｜0–2秒 正面全景。小远和牛头同排站在门槛上，小远头顶低于梁底，牛头的角尖却高过梁底。牛头停步。\n镜2｜2–4秒 侧面近景。角尖与梁底同框，角尖高出梁底近一掌。牛头低头，角尖从梁前向下滑，到梁底下方才停。\n镜3｜4–6秒 门内反打。角尖从梁底下掠过，中间只留半掌亮缝。门框不动，牛头屈膝前行。\n镜4｜6–8秒 门内斜侧全景。小远仍站门外，牛头双脚都落进门内才直起身，角尖再次高过梁底。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "大殿": {}
+    },
+    "shots": [
+      {
+        "id": "S1",
+        "job": "take",
+        "scene": "偏门",
+        "lane": "大殿",
+        "seconds": 2,
+        "start": "正面全景",
+        "end": "牛头停步"
+      },
+      {
+        "id": "S2",
+        "job": "take",
+        "scene": "偏门",
+        "lane": "大殿",
+        "seconds": 2,
+        "start": "侧面近景",
+        "end": "梁底下方才停"
+      },
+      {
+        "id": "S3",
+        "job": "take",
+        "scene": "偏门",
+        "lane": "大殿",
+        "seconds": 2,
+        "start": "门内反打",
+        "end": "牛头屈膝前行"
+      },
+      {
+        "id": "S4",
+        "job": "take",
+        "scene": "偏门",
+        "lane": "大殿",
+        "seconds": 2,
+        "start": "门内斜侧全景",
+        "end": "再次高过梁底"
+      }
+    ],
+    "scale_links": {
+      "通行": {
+        "from": "S1",
+        "to": "S4",
+        "pair": "直立受阻",
+        "keep": "角尖相对梁底由高变低再变高，降高来自俯身，门洞高度不变",
+        "steps": {
+          "S1": {
+            "mode": "establish",
+            "proof": "小远头顶低于梁底，牛头的角尖却高过梁底",
+            "anchors": [
+              "角尖",
+              "梁底"
+            ]
+          },
+          "S2": {
+            "mode": "carry",
+            "proof": "角尖高出梁底近一掌",
+            "anchors": [
+              "角尖",
+              "梁底"
+            ]
+          },
+          "S3": {
+            "mode": "carry",
+            "proof": "角尖从梁底下掠过，中间只留半掌亮缝",
+            "anchors": [
+              "角尖",
+              "梁底"
+            ]
+          },
+          "S4": {
+            "mode": "carry",
+            "proof": "角尖再次高过梁底",
+            "anchors": [
+              "角尖",
+              "梁底"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "edit": {
+    "target": 7,
+    "video_only": true,
+    "story": [
+      "停步",
+      "低头",
+      "穿门",
+      "复位"
+    ],
+    "clips": [
+      {
+        "id": "door",
+        "asset": "take",
+        "src": [
+          0.5,
+          7.5
+        ],
+        "events": [
+          [
+            "停步",
+            0.55,
+            1.95
+          ],
+          [
+            "低头",
+            2.1,
+            4
+          ],
+          [
+            "穿门",
+            4.1,
+            6
+          ],
+          [
+            "复位",
+            6.1,
+            7.5
+          ]
+        ]
+      }
+    ],
+    "rhythm": {
+      "marks": {
+        "通行 · S1": {
+          "clip": "door",
+          "track": "picture",
+          "src": [
+            0.55,
+            1.7
+          ]
+        },
+        "通行 · S2": {
+          "clip": "door",
+          "track": "picture",
+          "src": [
+            2.1,
+            2.7
+          ]
+        },
+        "通行 · S3": {
+          "clip": "door",
+          "track": "picture",
+          "src": [
+            4.25,
+            5.5
+          ]
+        },
+        "通行 · S4": {
+          "clip": "door",
+          "track": "picture",
+          "src": [
+            6.9,
+            7.5
+          ]
+        }
+      }
+    }
+  },
+  "inspection": {
+    "uses": {
+      "S1": {
+        "clip": "door",
+        "src": [
+          0.5,
+          2
+        ],
+        "reason": "演示预排，待收片复测"
+      },
+      "S2": {
+        "clip": "door",
+        "src": [
+          2,
+          4
+        ],
+        "reason": "演示预排，待收片复测"
+      },
+      "S3": {
+        "clip": "door",
+        "src": [
+          4,
+          6
+        ],
+        "reason": "演示预排，待收片复测"
+      },
+      "S4": {
+        "clip": "door",
+        "src": [
+          6,
+          7.5
+        ],
+        "reason": "演示预排，待收片复测"
+      }
+    }
+  }
+}

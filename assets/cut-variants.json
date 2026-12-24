@@ -1,0 +1,316 @@
+{
+  "study": {
+    "fps": 24,
+    "limit": 12,
+    "size": [
+      480,
+      854
+    ],
+    "order": [
+      "关门",
+      "翻页",
+      "年数",
+      "父母入殿"
+    ],
+    "weights": {
+      "story": 4,
+      "pace": 2,
+      "feeling": 2
+    },
+    "stages": [
+      {
+        "id": "离场",
+        "choices": [
+          {
+            "id": "四剪离场",
+            "file": "demoA.mp4",
+            "frames": [
+              3773,
+              3847
+            ],
+            "events": [
+              "关门"
+            ],
+            "marks": {
+              "关门": [
+                "picture",
+                3819,
+                3847
+              ]
+            },
+            "value": {
+              "story": 3,
+              "pace": 3,
+              "feeling": 2
+            }
+          },
+          {
+            "id": "三剪离场",
+            "file": "demoB.mp4",
+            "frames": [
+              3919,
+              3996
+            ],
+            "events": [
+              "关门"
+            ],
+            "marks": {
+              "关门": [
+                "picture",
+                3966,
+                3996
+              ]
+            },
+            "value": {
+              "story": 3,
+              "pace": 1,
+              "feeling": 4
+            }
+          }
+        ]
+      },
+      {
+        "id": "过渡",
+        "choices": [
+          {
+            "id": "四剪翻页",
+            "file": "demoA.mp4",
+            "frames": [
+              3847,
+              3894
+            ],
+            "events": [
+              "翻页"
+            ],
+            "marks": {
+              "翻页": [
+                "picture",
+                3854,
+                3877
+              ]
+            },
+            "value": {
+              "story": 2,
+              "pace": 2,
+              "feeling": 2
+            }
+          },
+          {
+            "id": "三剪翻页",
+            "file": "demoB.mp4",
+            "frames": [
+              3996,
+              4043
+            ],
+            "events": [
+              "翻页"
+            ],
+            "marks": {
+              "翻页": [
+                "picture",
+                4003,
+                4026
+              ]
+            },
+            "value": {
+              "story": 2,
+              "pace": 2,
+              "feeling": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "时间",
+        "choices": [
+          {
+            "id": "四剪字幕",
+            "file": "demoA.mp4",
+            "frames": [
+              3894,
+              3956
+            ],
+            "events": [
+              "年数"
+            ],
+            "marks": {
+              "年数": [
+                "picture",
+                3907,
+                3940
+              ]
+            },
+            "value": {
+              "story": 3,
+              "pace": 3,
+              "feeling": 3
+            }
+          },
+          {
+            "id": "三剪字幕",
+            "file": "demoB.mp4",
+            "frames": [
+              4043,
+              4105
+            ],
+            "events": [
+              "年数"
+            ],
+            "marks": {
+              "年数": [
+                "picture",
+                4056,
+                4089
+              ]
+            },
+            "value": {
+              "story": 3,
+              "pace": 3,
+              "feeling": 3
+            }
+          }
+        ]
+      },
+      {
+        "id": "重返",
+        "choices": [
+          {
+            "id": "连贯入殿",
+            "file": "demoA.mp4",
+            "frames": [
+              3956,
+              4028
+            ],
+            "events": [
+              "父母入殿"
+            ],
+            "marks": {
+              "父母入殿": [
+                "picture",
+                3992,
+                4020
+              ]
+            },
+            "value": {
+              "story": 5,
+              "pace": 2,
+              "feeling": 3
+            }
+          },
+          {
+            "id": "提早收镜",
+            "file": "demoA.mp4",
+            "frames": [
+              3956,
+              4020
+            ],
+            "events": [
+              "父母入殿"
+            ],
+            "marks": {
+              "父母入殿": [
+                "picture",
+                3992,
+                4020
+              ]
+            },
+            "value": {
+              "story": 2,
+              "pace": 5,
+              "feeling": 1
+            }
+          },
+          {
+            "id": "稍长入殿",
+            "file": "demoB.mp4",
+            "frames": [
+              4105,
+              4195
+            ],
+            "events": [
+              "父母入殿"
+            ],
+            "marks": {
+              "父母入殿": [
+                "picture",
+                4152,
+                4186
+              ]
+            },
+            "value": {
+              "story": 3,
+              "pace": 1,
+              "feeling": 5
+            }
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "left": "四剪离场",
+        "right": "四剪翻页",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "三剪离场",
+        "right": "三剪翻页",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "四剪翻页",
+        "right": "四剪字幕",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "三剪翻页",
+        "right": "三剪字幕",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "四剪字幕",
+        "right": "连贯入殿",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "四剪字幕",
+        "right": "提早收镜",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      },
+      {
+        "left": "三剪字幕",
+        "right": "稍长入殿",
+        "why": "保持同版相邻素材与切点，复核边缘"
+      }
+    ],
+    "read_frames": {
+      "年数": 30,
+      "父母入殿": 24
+    },
+    "gap_frames": [
+      [
+        "翻页",
+        "年数",
+        10,
+        48
+      ]
+    ]
+  },
+  "profiles": {
+    "叙事": {
+      "story": 5,
+      "pace": 1,
+      "feeling": 1
+    },
+    "紧凑": {
+      "story": 1,
+      "pace": 5,
+      "feeling": 1
+    },
+    "情绪": {
+      "story": 1,
+      "pace": 1,
+      "feeling": 5
+    }
+  }
+}

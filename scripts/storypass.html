@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline'">
+<title>叙事排练</title>
+<style>
+*{box-sizing:border-box}body{max-width:1130px;width:92%;margin:28px auto;font:16px/1.65 system-ui;background:#f7f4ec;color:#252c30}h1,h2{font-family:serif;line-height:1.28;margin:12px 0}h1{font-size:clamp(25px,3vw,38px)}h2{font-size:24px}
+header{border-bottom:1px solid #c8c4b6;padding-bottom:12px}p{margin:8px 0}small,.muted,footer{font-size:14px;color:#536467}
+button{cursor:pointer;color:inherit;background:#fffdf8;border:1px solid #cbc8bb;font:inherit;text-align:left;border-radius:6px;padding:7px 12px}button[aria-pressed=true]{color:white;background:#1a5351;border-color:#1a5351}button:focus-visible{outline:3px solid #b95837}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}article{display:grid;grid-template-columns:minmax(220px,29%) 1fr;gap:28px}aside{display:flex;gap:7px;flex-direction:column}main{min-width:0;padding:12px 24px 20px;background:#fffefa;border:1px solid #ded9cd;border-radius:10px}
+aside button{display:flex;align-items:center;justify-content:space-between;gap:5px}strong{color:#1a5351}.bad{color:#ac3925}button[aria-pressed=true] strong{color:inherit}
+section{padding:11px 0;border-top:1px solid #e0dcd2}section b{margin-right:12px}section p{margin-bottom:3px}mark{background:#fce0b2;color:#272b2c;padding:1px 0}
+footer{margin-top:24px}summary{cursor:pointer}details{margin-top:10px}#alerts{color:#973620}.bar{display:flex;flex-direction:row;height:22px;border-radius:6px;overflow:hidden;margin:13px 0;background:#e2ebea}.bar em{flex:none;border-right:2px solid white;background:#2b7472}.bar em:nth-child(even){background:#d99755}
+.scale{position:relative}.tick{position:absolute;top:-5px;bottom:-5px;border-left:2px solid #20272a}
+.hide .intent{display:none}.blindonly{display:none}.hide .blindonly{display:block}
+@media(max-width:760px){article{display:block}main{padding:12px;margin-top:15px}aside{max-height:185px;overflow:auto}}
+</style>
+<header><small>文字分镜　/　叙事排练</small><h1></h1><div id="stats"></div><div id="alerts"></div></header>
+<nav><button id="story">看转折与回收</button><button id="time">看时间怎么用</button><button id="blind">只看镜头证据</button></nav>
+<article><aside></aside><main></main></article><footer>时间均为片段内秒数。时长按本次排演填写，条带分色只用于区分先后。引文比对不能代替实读、实片和观众理解。未登记的镜头内容仍需人工核对。</footer>
+<script>
+const data=/*DATA*/;
+const $=s=>document.querySelector(s),main=$('main'),aside=$('aside');
+function add(parent,tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el}
+function active(b,v){b.setAttribute('aria-pressed',v)}
+$('h1').textContent=data.title;
+$('#stats').textContent=data.shots+' 镜　·　'+Object.keys(data.marks).length+' 处指定证据　·　'+data.clocks.length+' 镜估时　·　'+data.notes.length+' 条提示';
+if(data.notes.length){
+ const alerts=add($('#alerts'),'details');add(alerts,'summary','展开复核项');data.notes.forEach(n=>add(alerts,'div',n))
+}
+function excerpt(parent,key,text){
+ const s=data.excerpts[key];if(!s)return;
+ const d=add(parent,'details');add(d,'summary',key+'　'+s.start+'–'+s.end+' 秒 · 看原镜');
+ const i=text?s.body.indexOf(text):-1;
+ if(i<0)add(d,'p',s.body);
+ else{d.append(s.body.slice(0,i));add(d,'mark',text);d.append(s.body.slice(i+text.length))}
+}
+function story(a){
+ add(main,'h2',a.question,'intent');add(main,'p',a.turn,'intent');add(main,'p','看完这些画面和声音，你觉得谁改变了主意？','blindonly');
+ for(const id of a.path){
+  const m=data.marks[id],s=add(main,'section');
+  if(!m?.found){add(s,'b','未定位到原句 · '+id,'bad');continue}
+  add(s,'b',id,'intent');add(s,'span',m.text);excerpt(s,m.shot,m.text)
+ }
+}
+function time(a){
+ const total=Math.max(a.required,a.available);
+ add(main,'h2',a.shot+'　可用 '+a.available+' 秒');
+ add(main,'p',data.excerpts[a.shot].body);
+ add(main,'strong','排演 '+a.required+' 秒　'+(a.delta<0?'还缺 ':'余量 ')+Math.abs(a.delta)+' 秒',a.delta<0?'bad':'');
+ const scale=add(main,'div',undefined,'scale'),bar=add(scale,'div',undefined,'bar');
+ add(scale,'span',undefined,'tick').style.left=100*a.available/total+'%';
+ let t=0;
+ for(const phase of a.groups){
+  add(bar,'em').style.width=100*phase.duration/total+'%';
+  const s=add(main,'section');add(s,'b',t.toFixed(2)+'–'+(t+phase.duration).toFixed(2)+' s');
+  add(s,'small',phase.tasks.length>1?'同步进行，取较长项':'');
+  for(const a of phase.tasks)add(s,'div',a.what+(a.line?'　“'+a.line+'”':'')+'　'+a.seconds+' 秒');
+  t+=phase.duration
+ }
+}
+function mode(t){
+ if(t&&document.body.classList.contains('hide'))$('#blind').click();
+ active($('#time'),t);active($('#story'),!t);$('#blind').hidden=t;aside.replaceChildren();
+ (t?data.clocks:data.arcs).forEach((a,i)=>{
+  const b=add(aside,'button');
+  add(b,'span',t?a.shot:a.question,t?'':'intent');
+  if(!t)add(b,'span','第 '+(i+1)+' 组','blindonly');
+  else add(b,'strong',a.delta<0?'缺 '+(-a.delta)+' 秒':'余 '+a.delta+' 秒',a.delta<0?'bad':'');
+  b.onclick=()=>{for(const x of aside.children)active(x,x===b);main.replaceChildren();(t?time:story)(a)}
+ });
+ aside.firstElementChild.click()
+}
+$('#story').onclick=()=>mode(false);$('#time').onclick=()=>mode(true);$('#time').hidden=!data.clocks.length;
+$('#blind').onclick=()=>{const v=document.body.classList.toggle('hide');active($('#blind'),v);$('h1').textContent=v?'只读所选镜头':data.title;$('#alerts').hidden=v;$('#blind').textContent=v?'显示创作意图':'只看镜头证据'};
+mode(false);
+</script></html>

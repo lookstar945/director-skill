@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "brief": "纸灯产品演示。两份文字观察仅演练多参考分工，非实测入口。",
+  "adapters": {
+    "table": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "offline-demo",
+      "mode": "text",
+      "native": false,
+      "durations": [
+        8
+      ],
+      "max_shots": 1,
+      "prompt_format": "plain"
+    }
+  },
+  "jobs": {
+    "lamp": {
+      "kind": "video",
+      "route": "table",
+      "seconds": 8,
+      "native": false,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "beats": [
+        {
+          "action": 2,
+          "read": 0.5
+        },
+        {
+          "action": 2.5,
+          "hold": 2
+        }
+      ],
+      "prompt": "【逐镜演绎】\n镜1｜0–8秒 固定侧面中近景。深蓝桌面中央是一盏折纸灯，纸纤维沿折线起毛，保留暖灰负形。黑色圆底座稳在同一枚铜钉上。右手从画右捏住顶环，先向上提一小截，最上层折痕逐格张开；手腕停一下，再提到顶，最后一道纸褶打开。灯罩的剪影由扁盘变成六面柱，环扣卡住，手指松开离画。保留折痕投影，定住完整灯形。"
+    }
+  },
+  "treatment": {
+    "lamp": {
+      "media": "剪纸皮影",
+      "format": "产品广告",
+      "locks": {
+        "结构": "黑色圆底座稳在同一枚铜钉上",
+        "可见结果": "由扁盘变成六面柱"
+      },
+      "mode": "fusion",
+      "replace": "折纸灯",
+      "sources": [
+        {
+          "source": "参考甲的纸雕静物",
+          "scope": "表面",
+          "observed": "折边有纤维投影",
+          "exclude": "甲的花瓶造型",
+          "carry": "纸纤维沿折线起毛"
+        },
+        {
+          "source": "参考乙的手摇风琴",
+          "scope": "开合节奏",
+          "observed": "前半段停顿后第二次展开",
+          "exclude": "乐器品牌和键盘",
+          "carry": "手腕停一下，再提到顶"
+        }
+      ],
+      "motions": [
+        {
+          "actor": "右手",
+          "action": "拉开后松手",
+          "at": [
+            0.5,
+            6.5
+          ],
+          "exclusive": [
+            "演示者右手"
+          ],
+          "points": [
+            [
+              0.8,
+              "捏住顶环"
+            ],
+            [
+              2,
+              "最上层折痕逐格张开"
+            ],
+            [
+              4.8,
+              "最后一道纸褶打开"
+            ],
+            [
+              5.8,
+              "环扣卡住"
+            ],
+            [
+              6.3,
+              "手指松开离画"
+            ]
+          ]
+        }
+      ],
+      "needs": [
+        "单镜"
+      ],
+      "basis": {
+        "route": "table",
+        "model": "offline-demo",
+        "input": "text",
+        "features": {
+          "单镜": {
+            "status": "documented",
+            "evidence": "仅作离线示例，假定此配置允许 8 秒单镜"
+          }
+        }
+      }
+    }
+  }
+}

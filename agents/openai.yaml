@@ -1,0 +1,13 @@
+interface:
+  display_name: "影视级 AI 创作导演"
+  short_description: "创作剧本与分镜，拆解与复刻参考视频，设计美术、调度制作并剪辑审片"
+  default_prompt: "请用 $cinematic-director 根据我的创作目标和已有素材，完成我指定的影视创作或审片任务。"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

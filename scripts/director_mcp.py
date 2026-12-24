@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Local stdio entry. Limit projects to the operator-selected workspace."""
+import sys
+sys.dont_write_bytecode=True
+import os
+from pathlib import Path
+from typing import Any
+from mcp.server.fastmcp import FastMCP
+from functools import wraps
+from pydantic import StrictBool, StrictInt
+import director
+from director import execute
+from production_plan import ID, require
+
+server=FastMCP("cinematic-director")
+root=Path(os.getenv("CINE_HOME",Path.home()/"CineProjects")).expanduser().resolve()
+
+
+def project(name):
+    require(ID.fullmatch(name) and (root/name).resolve().parent==root, "请用单层工程名")
+    return root/name
+
+
+@server.tool()
+def studio_capabilities() -> dict[str,Any]:
+    """Check restart_required, installed_engine_id, startup engine_id, local runtime, available provider routes and credential presence without sending media."""
+    return dict(home=str(root),**execute("doctor"))
+
+
+def current_tool(fn):
+    """Stop a stale process before it can use a mixture of old and new modules."""
+    @wraps(fn)
+    def checked(*args,**kwargs):
+        require(director.ENGINE_ID==director._engine_id(),
+                "导演脚本已更新，本进程未执行操作。请使用当前 CLI 或重连 MCP 后核对版本。")
+        return fn(*args,**kwargs)
+    return server.tool()(checked)
+
+
+@current_tool
+def allocate_performance(beats:list[dict], cap:dict, handles:list[float], single:bool=False) -> list[dict]:
+    """Partition staged beats at legal boundaries. cap has durations or max_seconds. No generation."""
+    return execute("allocate",beats=beats,cap=cap,handles=handles,single=single)
+
+
+@current_tool
+def check_production(plan:dict) -> dict[str,Any]:
+    """Compile the complete project plan and inspect requests without submitting."""
+    return execute("plan",plan=plan)
+
+
+@current_tool
+def save_production(name:str, plan:dict, revision:StrictInt=0) -> dict[str,Any]:
+    """Create with revision 0, or revise only the observed revision. Changed jobs invalidate descendants."""
+    return execute("revise" if revision else "create",project(name),plan=plan,revision=revision)
+
+
+@current_tool
+def production_status(name:str, full:bool=False) -> dict[str,Any]:
+    """Inspect jobs, receipts, ready work and render. full includes plan and version history."""
+    return execute("read" if full else "status",project(name))
+
+
+@current_tool
+def advance_production(name:str, submit:StrictInt=0, workers:int=2, wait:int=0) -> dict[str,Any]:
+    """Probe local files, resume queued orders and download. Positive submit allows up to N NEW external jobs, possibly paid, only with user authorization."""
+    return execute("run",project(name),submit=submit,workers=workers,wait=wait)
+
+
+@current_tool
+def claim_host_job(name:str,key:str) -> dict[str,Any]:
+    """Reserve an Agent tool job, returning its precise attachment paths, ticket and request."""
+    return execute("claim",project(name),key=key)
+
+
+@current_tool
+def return_host_job(name:str,key:str,ticket:str,file:str,used:dict[str,str]) -> dict[str,Any]:
+    """Accept host-generated file and actual input tag-to-path map, all paths relative to this project."""
+    return execute("attach",project(name),key=key,ticket=ticket,file=file,used=used)
+
+
+@current_tool
+def review_media(name:str,items:dict) -> dict[str,Any]:
+    """Record observed sha256, accept boolean and note by job key after viewing or listening."""
+    return execute("review",project(name),items=items)
+
+
+@current_tool
+def inspect_media(name:str,key:str,options:dict) -> dict[str,Any]:
+    """Video options include edges and step. Music needs length, optional hit and shape."""
+    return execute("analyze",project(name),key=key,**options)
+
+
+@current_tool
+def reconcile_order(name:str,key:str,evidence:str,request_id:str|None=None,no_order:StrictBool=False) -> dict[str,Any]:
+    """Recover a lost order ID, or document a confirmed absence/cancellation. Never resubmit here."""
+    return execute("resolve",project(name),key=key,evidence=evidence,request_id=request_id,no_order=no_order)
+
+
+@current_tool
+def repair_branch(name:str,key:str,reason:str) -> list[str]:
+    """Archive a defective take and invalidate its dependents. No new generation."""
+    return execute("reset",project(name),key=key,reason=reason)
+
+
+@current_tool
+def render_edit(name:str,heard:list[dict]|None=None) -> dict[str,Any]:
+    """Render the verified timeline, stems and contact sheets. On unchanged media, providing heard rechecks dialogue without rendering. Omission keeps previous findings."""
+    return execute("render",project(name),heard=heard)
+
+
+@current_tool
+def finish_film(name:str,sha256:str,note:str,critique:dict|None=None) -> dict[str,Any]:
+    """Record actual playback review. For inspection.targets supply critique with sha256 and timed items. Use critique.py --init for conform windows."""
+    return execute("finish",project(name),sha256=sha256,note=note,critique=critique)
+
+
+@current_tool
+def assemble_timeline(name:str,edit:dict) -> dict[str,Any]:
+    """Fill source intervals, target length and sync cue positions using approved takes. Apply via save_production."""
+    return execute("assemble",project(name),edit=edit)
+
+
+@current_tool
+def export_film(name:str,include_sources:StrictBool=False,include_stems:StrictBool=False) -> dict[str,Any]:
+    """Export approved film and relative edit records. Include source media or stems only when authorized."""
+    return execute("export",project(name),include_sources=include_sources,include_stems=include_stems)
+
+
+@current_tool
+def preview_revision(name:str,plan:dict) -> dict[str,Any]:
+    """Read-only comparison against a saved project. No generation, invalidation or save."""
+    from impact import compare
+    return compare(execute("read",project(name)),plan)
+
+
+@current_tool
+def inspect_storyboard(plan:dict) -> dict[str,Any]:
+    """Read-only job dependencies, shot coverage, review issues, shortform story path and optional flow from design to final edit windows."""
+    from studio import snapshot
+    return snapshot(plan)
+
+
+@current_tool
+def music_trends(sources:list[str]|None=None,previous:dict|None=None,imports:list[dict]|None=None) -> dict[str,Any]:
+    """Refresh public song chart metadata only. sources=[] for offline revalidation. No audio or uploads."""
+    from musictrends import refresh
+    return refresh(sources,previous,imports)
+
+
+@current_tool
+def plan_music(edit:dict,brief:dict,library:list[dict],snapshot:dict|None=None) -> dict[str,Any]:
+    """Draft an unverified local roughcut from supplied track metadata and an optional chart snapshot."""
+    from autoscore import propose
+    return propose(edit,brief,library,snapshot)
+
+
+@current_tool
+def score_production(source:dict,brief:dict,library:list[dict],snapshot:dict|None=None) -> dict[str,Any]:
+    """Check an existing production plan and propose its edit with local music jobs. No save, playback or render."""
+    from autoscore import project_plan
+    return project_plan(source,brief,library,snapshot)
+
+
+@current_tool
+def compare_cuts(study:dict,profiles:dict) -> dict[str,Any]:
+    """Compare unapproved edit timelines with mandatory story, timing and seam checks. No media or writes."""
+    from cutvariants import compare
+    return compare(study,profiles)
+
+
+if __name__=="__main__":
+    server.run(transport="stdio")

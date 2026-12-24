@@ -1,0 +1,99 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<meta http-equiv=Content-Security-Policy content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';media-src data:">
+<title>表演对照室</title>
+<style>
+*{box-sizing:border-box}body{margin:24px auto;width:93%;max-width:1090px;background:#10191c;color:#e6e9e3;font:15px/1.6 system-ui}
+header,nav,.buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}header{border-bottom:1px solid #394347;padding-bottom:14px;margin-bottom:16px}h1{margin:0 auto 0 0;font:500 clamp(23px,3vw,32px) serif}
+h2{font:500 24px serif;margin:15px 0 8px}button{border-radius:6px;padding:7px 13px;color:inherit;font:inherit;background:#203338;border:1px solid #3e555b;cursor:pointer}
+button[aria-pressed=true],#play{background:#f3cd93;color:#152225;border-color:transparent}button:focus-visible{outline:2px solid white}p{margin:6px 0}main{display:grid;grid-template-columns:minmax(235px,32%) 1fr;gap:26px}video{display:block;width:100%;max-height:70vh;background:#080d0e;border-radius:8px}
+aside{display:flex;flex-direction:column;justify-content:center}.muted,footer{color:#a8c1c3;font-size:14px}footer{margin-top:15px}#notes{color:#ffd09b}
+#score{margin:16px 0 12px;position:relative}#cursor{position:absolute;height:100%;top:0;width:2px;background:white;pointer-events:none}
+.track{width:100%;height:26px;margin-bottom:3px;position:relative;background:#233337;border-radius:4px}
+.track button{position:absolute;top:0;height:100%;padding:0;background:#77acac;border:none;color:#081a1b;font-size:13px;white-space:nowrap;overflow:hidden}
+.track button[aria-pressed=true]{background:#ffce8d}section{padding:14px 18px;border-radius:10px;background:#1a292d;margin:14px 0}strong{color:#f3cd93}#cast p{padding-top:6px;border-top:1px solid #324549}#cast b{color:#9fd7cf;margin-right:15px}
+#at{font-variant-numeric:tabular-nums}body.plain main{display:block}.blind video{opacity:0}body.blind aside{background:#182529}body.blind aside:before{content:'只听人声';text-align:center;color:#e5c99d}
+@media(max-width:710px){main{display:block}aside{margin:8px auto;width:min(100%,300px)}video{max-height:46vh}h1{width:100%}}
+.cover #notes,.cover h2,.cover #voice,.cover section,.cover #tip{display:none}
+.cover .track button{color:transparent}#quiz{margin-top:10px}body:not(.cover) #quiz{display:none}
+</style>
+<header><h1></h1><nav></nav></header><div id=notes></div>
+<main><aside><video preload=auto playsinline controls></video></aside>
+<div><div id=turns class=buttons></div><div id=score></div><div id=at class=muted></div>
+<div class=buttons id=modes><button id=play>连看全段</button><button id=repeat>回放这句</button><button id=mute>静音看表演</button><button id=listen>只听声音</button><button id=stop>暂停</button><button id=hide>隐藏答案</button></div>
+<p id=quiz>先判断谁在说、谁在听、哪次换气影响了下一句。再显示答案对照。</p>
+<h2></h2><div id=voice></div><section><strong>本次观察与听辨</strong><p id=obs></p><div class=muted id=lips></div><div id=cast></div></section>
+<div class=muted id=tip></div></div></main>
+<footer>时间来自人工登记。按发声区间前后各留少量上下文试听，播放器定位不替代逐帧审查。口型指台词发音，换气和笑声另看。未见提示只表示登记信息相符。</footer>
+<script>
+const {spec,notes,urls}=/*DATA*/;
+const $=q=>document.querySelector(q),put=(q,s)=>$(q).textContent=s,video=$('video');
+function add(p,tag,text){const e=document.createElement(tag);e.textContent=text;p.append(e);return e}
+function active(b,on){b.setAttribute('aria-pressed',on)}
+let take,turn,end=Infinity,raf;
+put('h1',spec.title);put('#notes',notes.join('　'));
+if(!urls.length){document.body.classList.add('plain');$('aside').remove();$('#modes').remove()}
+function display(t){
+ turn=t;const l=spec.lines.find(v=>v.id===t.id);
+ for(const b of document.querySelectorAll('[data-turn]'))active(b,b.dataset.turn===t.id);
+ put('h2',l.by+'　“'+l.text+'”');
+ put('#voice',spec.cast[l.by]+'　'+l.delivery);
+ put('#obs',t.note);
+ put('#lips','登记声源 '+t.by+'　发音口型 '+(typeof t.mouth==='string'?t.mouth:t.mouth.map(([x,y,f])=>x+'–'+y+' s '+f).join(' / '))+'　说给 '+l.to);
+ put('#at',take.basis+'　'+take.name+'　'+t.at.map(n=>(n+(take.offset||0)).toFixed(2)).join('–')+' s　·　段内 '+t.at.join('–')+' s');
+ $('#cast').replaceChildren();
+ for(const [who,act] of Object.entries(t.business)){const p=add($('#cast'),'p','');add(p,'b',who);p.append(act)}
+}
+function pause(){video.pause();cancelAnimationFrame(raf)}
+video.onpause=()=>{if(video.paused)cancelAnimationFrame(raf)}
+function update(){
+ const now=video.currentTime;
+ $('#cursor').style.left=Math.min(100,now/take.duration*100)+'%';
+ if(now>=end){pause();end=Infinity;return}
+ const e=take.turns.find(t=>t.at[0]<=now&&now<t.at[1]);
+ if(e&&e!==turn&&end===Infinity)display(e);
+ if(!video.paused)raf=requestAnimationFrame(update)
+}
+async function run(single){
+ pause();end=single?Math.min(take.duration,turn.at[1]+.32):Infinity;
+ video.currentTime=single?Math.max(0,turn.at[0]-.28):0;
+ if(!single)display(take.turns[0]);
+ try{await video.play()}catch(e){if(e.name!=='AbortError')put('#tip','请用支持 MP4 的浏览器打开本地页面。')}
+}
+video.onplay=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(update)};
+video.onseeked=()=>{if(video.paused)update()};
+video.onended=()=>{end=Infinity;pause()};
+video.onerror=()=>put('#tip','本浏览器未能播放嵌入的媒体，请用支持 MP4 的本地浏览器打开。');
+function cover(on){
+ document.body.classList.toggle("cover",on);
+ if(!urls.length)return;
+ active($('#hide'),on);put('#hide',on?'显示答案':'隐藏答案');
+ for(const b of document.querySelectorAll('[data-turn]')){
+  b.textContent=on?'第 '+(take.turns.findIndex(t=>t.id===b.dataset.turn)+1)+' 句':b.dataset.name
+ }
+}
+function select(n){
+ pause();end=Infinity;take=spec.takes[n];
+ $('nav').childNodes.forEach((b,i)=>active(b,i===n));
+ $('#turns').replaceChildren();$('#score').replaceChildren();
+ for(const t of take.turns){
+  const l=spec.lines.find(v=>v.id===t.id);
+  const b=add($('#turns'),'button',l.by+' · '+l.id),row=add($('#score'),'div','');row.className='track';
+  b.dataset.name=b.textContent;const m=add(row,'button',l.by);m.dataset.name=m.textContent;m.style.left=t.at[0]*100/take.duration+'%';m.style.width=(t.at[1]-t.at[0])*100/take.duration+'%';
+  for(const x of [b,m]){x.dataset.turn=t.id;x.onclick=()=>{display(t);if(urls.length)run(true)}}
+ }
+ add($('#score'),'div','').id='cursor';
+ display(take.turns.find(t=>t.id===turn?.id)||take.turns[0]);
+ if(urls.length){
+  cover(document.body.classList.contains('cover'));video.src=urls[n];video.currentTime=Math.max(0,turn.at[0]-.28);
+  put('#tip','切换版本后可回放同一句。选中人名只回放相应发声区间，连看时交替显示当下发声人的记录。');
+ }else put('#tip','本页仅含人工登记的表演与发声窗口，未附媒体。');
+}
+spec.takes.forEach((t,i)=>add($('nav'),'button',t.name).onclick=()=>select(i));
+if(urls.length){
+ const mode=n=>{video.muted=n===1;document.body.classList.toggle('blind',n===2);active($('#mute'),n===1);active($('#listen'),n===2)};
+ $('#hide').onclick=()=>cover(!document.body.classList.contains('cover'));
+ $('#play').onclick=()=>{mode(0);run(false)};$('#repeat').onclick=()=>run(true);$('#stop').onclick=pause;
+ $('#mute').onclick=()=>{mode(1);run(false)};$('#listen').onclick=()=>{mode(2);run(false)}
+}
+select(0)
+</script></html>

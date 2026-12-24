@@ -1,0 +1,101 @@
+{
+  "wallets": {
+    "W": {
+      "balance": "7.00",
+      "held": "0.50",
+      "reserve": ".25"
+    }
+  },
+  "routes": [
+    {
+      "id": "长档",
+      "wallet": "W",
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "images": 3,
+      "verified": [
+        "剧情"
+      ],
+      "tested": [],
+      "durations": [
+        45
+      ],
+      "per_job": 3,
+      "per_second": 0
+    },
+    {
+      "id": "短档",
+      "wallet": "W",
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "images": 1,
+      "verified": [
+        "剧情"
+      ],
+      "tested": [
+        "对话",
+        "接触"
+      ],
+      "durations": [
+        4,
+        8,
+        12
+      ],
+      "per_job": 0,
+      "per_second": 0.33
+    }
+  ],
+  "beats": [
+    {
+      "id": "递出",
+      "duration": 2,
+      "needs": [
+        "剧情"
+      ],
+      "refs": [
+        "手"
+      ],
+      "risk": [
+        "接触"
+      ],
+      "lock_next": true
+    },
+    {
+      "id": "接住",
+      "duration": 1,
+      "needs": [
+        "剧情"
+      ],
+      "refs": [
+        "手"
+      ]
+    },
+    {
+      "id": "问话",
+      "duration": 5,
+      "needs": [
+        "剧情"
+      ],
+      "refs": [
+        "脸"
+      ],
+      "risk": [
+        "对话"
+      ]
+    },
+    {
+      "id": "咽下回答",
+      "duration": 2,
+      "needs": [
+        "剧情"
+      ],
+      "refs": [
+        "脸"
+      ]
+    }
+  ]
+}

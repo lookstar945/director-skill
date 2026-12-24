@@ -1,0 +1,24 @@
+{
+  "fps": 24, "size": [1280,720], "limit": 6,
+  "order": ["门内叫爸","手停","钥匙落回口袋"],
+  "gap_frames": [["门内叫爸","手停",7,16],["手停","钥匙落回口袋",6,null]],
+  "weights": {"清楚": 1},
+  "stages": [
+    {"id":"门内","choices":[
+      {"id":"声音","file":"hall.mp4","frames":[12,60],"events":["门内叫爸"],
+       "marks":{"门内叫爸":["native",35,54]},"value":{"清楚":3}}
+    ]},
+    {"id":"门外","choices":[
+      {"id":"抢反应","file":"hand.mp4","frames":[42,76],"events":["手停"],
+       "marks":{"手停":["picture",42,67]},"value":{"清楚":9}},
+      {"id":"听懂","file":"hand.mp4","frames":[40,76],"events":["手停"],
+       "marks":{"手停":["picture",42,67]},"value":{"清楚":8}},
+      {"id":"没停完","file":"hand.mp4","frames":[40,62],"events":["手停"],
+       "marks":{"手停":["picture",42,67]},"value":{"清楚":20}}
+    ]},
+    {"id":"走廊","choices":[
+      {"id":"收起","file":"pocket.mp4","frames":[0,48],"events":["钥匙落回口袋"],
+       "marks":{"钥匙落回口袋":["picture",7,38]},"value":{"清楚":4}}
+    ]}
+  ]
+}

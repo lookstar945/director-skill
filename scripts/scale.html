@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>镜内量尺 · 巨物与参照</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1350px;background:#101619;color:#eff2ed;font:15px/1.55 system-ui,sans-serif;padding:3vw}header,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:27px;letter-spacing:1px}h2{font-size:16px}small,p,label{color:#b8c9cd}small{font-size:13px}b,.teal{color:#84eddd}.gold{color:#ffc16e}button,input,select,.file{color:inherit;background:#222e33;padding:9px 12px;font:inherit;border:1px solid #415258;border-radius:6px;min-width:0}button,.file,select{cursor:pointer}button:hover,.file:hover{border-color:#84eddd}button:disabled{opacity:.45;cursor:default}.primary{background:#84eddd;color:#112126;font-weight:bold}.file input{display:none}main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px}section,aside{padding:18px;background:#192226;border:1px solid #303e45;border-radius:10px;min-width:0}canvas{display:block;width:auto;max-width:100%;max-height:62vh;cursor:crosshair;margin:auto;touch-action:manipulation}.stage{display:grid;place-items:center;background:#0d1214;min-height:240px;margin:14px 0;border-radius:6px}#movie{width:100%;max-height:220px}aside{display:grid;gap:12px;align-content:start}label{display:block;font-size:14px}aside input:not([type=checkbox]),select{margin-top:5px;width:100%;color:#f3f7f8}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#value{font-size:34px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}#hint{margin-top:10px}#log{margin-top:20px}.row{padding:10px 0;border-top:1px solid #395057;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}#name{overflow-wrap:anywhere}.summary{background:#111a1e;padding:14px;border-radius:6px}#reset{margin-left:auto}@media(max-width:880px){main{grid-template-columns:1fr}section,aside{padding:12px}}
+</style>
+<header><div><h1>镜内量尺 <span class="teal">/</span> 巨物与参照</h1><small>本机离线使用 · 图片和视频留在浏览器内</small></div>
+<div class="bar"><button id="demo">示意图</button><label class="file primary">打开图片或视频<input id="openFile" type="file" accept="image/*,video/*"></label></div></header>
+<main><section><div class="bar"><h2 id="name">退潮前 · 站姿尺度示意</h2><small id="size"></small></div>
+<div id="player" hidden><video id="movie" controls muted playsinline></video><button id="freeze">取当前画面</button> <small>定位后取帧，以下量尺只对应冻结画面。</small></div>
+<div class="stage"><canvas id="view" width="1200" height="720"></canvas></div>
+<div class="bar"><b id="next"></b><button id="reset">重选</button><button id="undo">撤销一点</button></div>
+<p id="hint">在冻结画面上依次点选 <span class="teal">主体两端</span> 和 <span class="gold">参照两端</span>。拍摄角度、深度或姿势有疑问时，请保留为待核。</p>
+</section>
+<aside><h2>测量口径</h2>
+<label>镜号与动作相位<input id="shot" value="比肩 / 四足站定"></label>
+<label>主体与参照<input id="basis" value="肩峰至滩面 / 塔顶至塔基"></label>
+<label>测量方向<select id="axis"><option value="y">垂直高度</option><option value="x">水平宽度</option></select></label>
+<div class="pair"><label>目标倍数<input id="target" type="number" step="any" min="0" value="3"></label><label>允许偏差 %<input id="tol" type="number" min="0" step="any" value="5"></label></div>
+<label>每个端点的估计误差（原图像素）<input id="error" type="number" step="any" min="0" value="2"></label>
+<label><input type="checkbox" id="ok" checked> 同深度、同标尺方向、端点完整，姿态可比，透视缩短可忽略</label>
+<div class="summary" aria-live="polite"><small id="length"></small><div id="value"></div><p id="status"></p></div>
+<button class="primary" id="add">记录本镜</button><small>区间仅考虑点选误差，不含透视和镜头畸变。首个文件请填独立参数，同批换图沿用设置。关闭前请导出。</small></aside></main>
+<section id="log"><div class="bar"><h2>跨镜记录</h2><button id="save">导出 JSON</button><button id="pop">删除末条</button></div><div id="rows"></div></section>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), canvas=$('view'),ctx=canvas.getContext('2d'),raw=document.createElement('canvas'),movie=$('movie')
+let pts=[],log=[],url='',file='',time=null,example=true,ready=true,epoch=0
+function source(w,h){raw.width=canvas.width=w;raw.height=canvas.height=h;pts=[];return raw.getContext('2d')}
+function clearMedia(){
+ epoch++;movie.pause();movie.removeAttribute('src');movie.load();$('player').hidden=true
+ if(url)URL.revokeObjectURL(url);url='';time=null
+}
+function demo(){
+ clearMedia();ready=true;example=true;file='退潮前 · 示意图（非实片）';$('name').textContent=file
+ $('axis').value='y';$('shot').value='比肩 / 四足站定';$('basis').value='肩峰至滩面 / 塔顶至塔基'
+ $('ok').checked=true;$('target').value=3;$('tol').value=5;$('error').value=2
+ const c=source(1200,720),g=c.createLinearGradient(0,0,0,720)
+ g.addColorStop(0,'#243f4d');g.addColorStop(.76,'#a0b7b2');g.addColorStop(1,'#506b72');c.fillStyle=g;c.fillRect(0,0,1200,720)
+ function shape(path,color){c.fillStyle=color;c.fill(new Path2D(path))}
+ shape('M0 413L133 345 333 413 491 360 620 411 790 365 873 415 1100 358 1200 352V540H0Z','#6c8991')
+ c.fillStyle='#536f76';c.fillRect(0,530,1200,190)
+ for(let y=550;y<720;y+=14){c.fillStyle='#789399';c.fillRect(20+(y%41)*8,y,380,1);c.fillRect(880,y,225,1)}
+ shape('M45 355Q99 312 161 225Q245 121 365 160L415 138 480 146Q524 112 580 120Q646 122 706 217Q776 215 829 294L795 337 721 352 667 312 616 329 670 600 561 600 521 401Q414 454 336 396L271 600 161 600 218 350Q142 412 45 355Z','#192c37')
+ shape('M221 335L323 369 237 589H171Z M546 343L611 311 658 589H568Z M637 235L703 239 739 306 669 284Z','#304852')
+ shape('M551 524Q589 552 651 519Q614 575 556 546Z M669 235L645 282 662 267Z M681 243L660 288 677 271Z M695 251L678 292 694 275Z','#b4cbc8')
+ c.fillStyle='#efbc75';c.fillRect(756,269,9,4)
+ shape('M929 600L947 482H1001L1019 600Z','#dfded0')
+ shape('M930 482V468H1017V482Z M946 468V449H1003V468Z M937 449L975 440 1012 449Z','#7f3e32')
+ c.fillStyle='#f7c05f';c.fillRect(951,454,47,10);c.fillStyle='#23323d';c.fillRect(966,567,15,33)
+ c.fillStyle='#152b36';c.font='22px system-ui';c.fillText('A   /   站肩',516,658);c.fillText('B   /   灯塔',925,658)
+ pts=[[580,120],[580,600],[975,440],[975,600]];draw()
+}
+function number(id){return $(id).valueAsNumber}
+function measure(){
+ if(pts.length!==4)return null
+ const i=$('axis').value==='y'?1:0,A=Math.abs(pts[0][i]-pts[1][i]),B=Math.abs(pts[2][i]-pts[3][i])
+ const target=number('target'),tol=number('tol')/100,error=number('error'),e=2*error
+ if(!(A>0&&B>0&&target>0&&tol>=0&&tol<1&&error>=0&&Number.isFinite(target*(1+tol))))return null
+ const valid=$('ok').checked&&B>e&&A>e
+ const low=valid?(A-e)/(B+e):null,high=valid?(A+e)/(B-e):null
+ const l=target*(1-tol),h=target*(1+tol)
+ const status=!valid?'待核 · 缺可比条件或端点过近':high<l||low>h?'偏离 · 复核尺度或机位':low>=l&&high<=h?'落在设定范围':'临界 · 补看更清晰的帧'
+ return {A,B,target,tolerancePercent:tol*100,error,comparable:$('ok').checked,ratio:A/B,low,high,status}
+}
+function draw(){
+ ctx.drawImage(raw,0,0);$('size').textContent=ready?raw.width+' × '+raw.height:''
+ const k=canvas.width/Math.max(1,canvas.getBoundingClientRect().width)
+ ctx.lineWidth=2*k
+ pts.forEach(([x,y],i)=>{
+  ctx.fillStyle=ctx.strokeStyle=i<2?'#84eddd':'#ffc16e'
+  if(i%2){let [a,b]=pts[i-1];ctx.beginPath();ctx.moveTo(a,b);if($('axis').value==='y')ctx.lineTo(a,y);else ctx.lineTo(x,b);ctx.lineTo(x,y);ctx.stroke()}
+  ctx.beginPath();ctx.arc(x,y,5*k,0,Math.PI*2);ctx.fill()
+ })
+ const r=measure();$('next').textContent=ready?['① 主体起点','② 主体终点','③ 参照起点','④ 参照终点','四点已选'][pts.length]:'请取帧'
+ $('length').textContent=r?r.A+' px / '+r.B+' px':'投影长度比'
+ $('value').textContent=r?r.ratio.toFixed(3)+' ×':'—'
+ $('status').textContent=r?r.status+(r.low===null?'':' · '+r.low.toFixed(3)+' 至 '+r.high.toFixed(3)):pts.length<4?'等待四个端点':'请检查方向、长度与参数'
+ $('add').disabled=!r||!ready||!$('basis').value.trim()||!$('shot').value.trim()
+}
+canvas.onclick=e=>{
+ if(!ready||pts.length>=4)return
+ const b=canvas.getBoundingClientRect()
+ pts.push([Math.round((e.clientX-b.left)*canvas.width/b.width),Math.round((e.clientY-b.top)*canvas.height/b.height)]);draw()
+}
+function freeze(media,w,h,t=null){
+ if(!w||!h)return
+ source(w,h).drawImage(media,0,0);ready=true;time=t;$('shot').value='';$('ok').checked=false
+ $('name').textContent=file+(t===null?'':' · '+t.toFixed(3)+' 秒');draw()
+}
+$('openFile').onchange=e=>{
+ const f=e.target.files[0];if(!f)return
+ clearMedia();const current=epoch;ready=false
+ if(example){$('basis').value='';$('target').value='';$('tol').value='';$('error').value=''}
+ example=false;file=f.name;url=URL.createObjectURL(f);e.target.value=''
+ $('shot').value='';$('ok').checked=false;$('name').textContent=file;source(1200,520);draw()
+ const fail=()=>{if(epoch===current)$('name').textContent='无法解码。请改用原分辨率截图。'}
+ if(f.type.startsWith('video/')){$('player').hidden=false;movie.onerror=fail;movie.src=url}
+ else{const pic=new Image();pic.onload=()=>{if(epoch===current)freeze(pic,pic.naturalWidth,pic.naturalHeight)};pic.onerror=fail;pic.src=url}
+}
+$('freeze').onclick=()=>{movie.pause();if(movie.readyState>=2&&!movie.seeking)freeze(movie,movie.videoWidth,movie.videoHeight,movie.currentTime)}
+$('undo').onclick=()=>{pts.pop();draw()};$('reset').onclick=()=>{pts=[];draw()};$('demo').onclick=demo
+for(const id of ['axis','basis','shot','target','tol','error','ok'])$(id).oninput=draw
+function compare(r,prior){
+ if(r.low===null)return ''
+ const b=prior.find(o=>o.example===r.example&&o.basis===r.basis&&o.axis===r.axis&&o.low!==null)
+ if(!b)return '同口径首条'
+ if(b.high<r.low||r.high<b.low)return '与 '+b.shot+' 区间分离，复查机位及比例'
+ return '与 '+b.shot+' 区间相交'
+}
+function list(){
+ $('rows').replaceChildren();$('save').disabled=$('pop').disabled=!log.length
+ for(const r of log){
+ const el=document.createElement('div');el.className='row'
+ el.textContent=[r.file,r.time===null?'':r.time.toFixed(3)+'s',r.shot,r.basis,r.ratio.toFixed(3)+' ×',r.status,r.comparison].filter(Boolean).join('  ·  ')
+ $('rows').append(el)}
+}
+$('add').onclick=()=>{
+ const r=measure();if(!r||$('add').disabled)return
+ const item={...r,file,time,example,width:raw.width,height:raw.height,axis:$('axis').value,points:pts.map(p=>p.slice()),shot:$('shot').value.trim(),basis:$('basis').value.trim()}
+ item.comparison=compare(item,log);log.push(item);list()
+}
+$('pop').onclick=()=>{log.pop();list()}
+$('save').onclick=()=>{
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)],{type:'application/json'}))
+ link.download='镜内量尺.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+}
+window.addEventListener('resize',draw);demo();list()
+</script></html>

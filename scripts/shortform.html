@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>叙事试读</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f1e8;color:#292923;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:990px;margin:auto;padding:32px 5vw 68px}h1,h2,blockquote{font-family:"Songti SC",SimSun,serif}h1{font-size:clamp(30px,5vw,46px);line-height:1.28;margin:12px 0 16px}h2{font-size:23px;margin:.5em 0}
+header,nav,.line{display:flex;flex-wrap:wrap;gap:9px;align-items:center}header{justify-content:space-between;border-bottom:1px solid #b7b2a5;padding-bottom:12px}
+header span{color:#814333;letter-spacing:.13em;font-size:14px}button{font:inherit;cursor:pointer;padding:.3em .9em;border:1px solid #b5ad9d;color:inherit;background:transparent;border-radius:5px}
+button[aria-pressed=true],#go{background:#224c44;color:white;border-color:#224c44}button:hover{border-color:#8d3729}button:disabled{opacity:.5}
+#chapter{margin:.6em 0 1.2em;color:#605f54}#strip{display:flex;gap:3px;margin:20px 0 9px}#strip button{padding:0;min-width:8px;min-height:30px;font-size:12px;background:#dbd7c9;border:none;border-radius:3px;overflow:hidden}
+#strip button[aria-pressed=true]{background:#a8422f;color:white}#strip button:hover{background:#af795d;color:white}
+#frame{background:#182f2e;padding:clamp(18px,4vw,36px);color:#faf6e8;margin:14px 0;border-radius:9px;min-height:245px}
+#meta{font-size:14px;color:#e0bf8a;letter-spacing:.09em}#text{font-size:19px;line-height:1.9;margin:18px 0}blockquote{font-size:clamp(21px,3.1vw,29px);margin:8px 0;color:#ffdc9f;font-weight:bold}
+#slider{flex:1;min-width:100px;accent-color:#a8422f}output{font-variant-numeric:tabular-nums}small,.dim{font-size:14px;color:#65645a}
+#note,#summary{padding:14px 20px;border-left:3px solid #ac5137;background:#eee4d2;margin:18px 0}#note b,#summary b{color:#863f2e}
+p{margin:.3em 0}details{margin-top:24px;border-top:1px solid #b7b2a5}summary{cursor:pointer;padding:13px 0;font-weight:600}article{display:grid;grid-template-columns:116px 1fr;gap:8px;border-top:1px solid #dad5c7;padding:14px 0}article button{align-self:start;font-size:14px;padding:4px}aside{font-size:14px;color:#814333}
+@media(max-width:580px){main{padding-top:18px}button{font-size:14px}article{grid-template-columns:1fr}article button{justify-self:start}#strip button{font-size:10px}}
+</style>
+<main><header><span>导演工作台　/　叙事试读</span><button id="toggle" aria-pressed="false">展开导演说明</button></header>
+<h1 id="title"></h1><nav id="tabs"></nav><div id="chapter"></div>
+<div id="strip" aria-label="关键变化"></div><section id="frame"><div id="meta"></div><div id="text"></div></section>
+<div class="line"><button id="prev">上一拍</button><button id="go">试读</button><button id="next">下一拍</button><input id="slider" type="range" min="0" step=".05" aria-label="读稿位置"><output id="clock"></output></div>
+<p class="dim" id="hint"></p><section id="note" hidden></section><section id="summary" hidden></section>
+<details id="all" open><summary>通读本篇　·　点击时间跳转</summary><div id="rows"></div></details>
+<small>按已登记的关键声画窗口试读，间隔内暂留上一拍。文字只代表剧本和预排时长，不含实拍画面、音频或平台数据。</small>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id),el=(tag,parent,msg)=>{const v=document.createElement(tag);v.textContent=msg;parent.append(v);return v};
+const modes={film:'独立短片',episode:'短剧单集',finale:'承接终集'};
+let part=0, time=0, i=-1, active=false, raf,start,direct=false;
+const doc=()=>data.cuts[part],secs=n=>String(+n.toFixed(2)),windowOf=r=>r.at?secs(r.at[0])+'–'+secs(r.at[1])+' 秒':'待排时';
+$('title').textContent=data.title;document.title=data.title;
+function pause(){active=false;cancelAnimationFrame(raf);$('go').textContent=doc().duration?'试读':'逐拍读稿'}
+function show(t,forced){
+ const d=doc();time=Math.min(d.duration||0,Math.max(0,t));
+ const n=forced??Math.max(0,d.path.reduce((k,r,j)=>r.at&&r.at[0]<=time?j:k,-1));
+ $('slider').value=time;$('clock').textContent=d.duration?time.toFixed(1)+' / '+secs(d.duration)+' 秒':(n+1)+' / '+d.path.length;
+ if(i===n)return;i=n;
+ const r=d.path[i];$('meta').textContent=(r.shot||'第 '+(i+1)+' 拍')+'　·　'+windowOf(r);
+ $('text').replaceChildren();for(const s of (r.cue||'请复看此处的原始媒体').split(/(“[^”]*”)/))if(s)el(s.startsWith('“')?'blockquote':'span',$('text'),s);
+ $('prev').disabled=i===0;$('next').disabled=i===d.path.length-1;
+ Array.from($('strip').children).forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ $('note').replaceChildren();el('b',$('note'),r.roles.join(' · ')+'　'+r.id);el('p',$('note'),r.gain);
+ if(r.turn)el('p',$('note'),r.turn.join('　→　'));
+ if(r.review)el('p',$('note'),'两处证据间隔 '+r.gap+' 秒，回看片段里是否发生了别的变化。');
+}
+function jump(n){pause();show(doc().path[n].at?.[0]||0,n)}
+function choose(n,keep){
+ pause();const old=doc();part=n;const d=doc();const t=keep||old.mode!=='finale'&&d.mode!=='finale'?time:0;
+ const index=keep?i:-1;i=-1;pause();
+ $('chapter').textContent=d.caption;$('summary').replaceChildren();el('b',$('summary'),d.question);el('p',$('summary'),d.answer);
+ if(d.outgoing)el('p',$('summary'),'留给下集　'+d.outgoing.question);
+ Array.from($('tabs').children).forEach((b,j)=>b.setAttribute('aria-pressed',part===j));
+ $('hint').textContent=d.duration?'色条宽度表示登记时长。切换短片与单集可对照同一秒，切到终集从头开始。':'目前只有稿件，点下一拍逐项试读。';
+ $('slider').max=d.duration||0;$('slider').hidden=!d.duration;$('go').disabled=!d.duration;
+ $('rows').replaceChildren();$('strip').replaceChildren();
+ d.path.forEach((r,j)=>{
+  const b=el('button',$('strip'),j+1);b.style.flex=r.at?r.at[1]-r.at[0]:1;b.onclick=()=>jump(j);b.title=windowOf(r);
+  const row=el('article',$('rows'),'');el('button',row,windowOf(r)).onclick=()=>{jump(j);$('frame').scrollIntoView({block:'center'})};
+  const txt=el('div',row,r.cue||'复看原片');if(direct)el('aside',txt,r.roles.join(' · ')+'　'+r.gain)
+ });
+ show(t,index>=0?index:undefined)
+}
+data.cuts.forEach((d,j)=>el('button',$('tabs'),modes[d.mode]+(d.duration?'　'+secs(d.duration)+' 秒':'')).onclick=()=>choose(j,false));
+$('toggle').onclick=()=>{direct=!direct;$('note').hidden=$('summary').hidden=!direct;$('toggle').textContent=direct?'隐藏导演说明':'展开导演说明';$('toggle').setAttribute('aria-pressed',direct);choose(part,true)};
+$('prev').onclick=()=>jump(i-1);$('next').onclick=()=>jump(i+1);$('slider').oninput=e=>{pause();show(+e.target.value)};
+function tick(now){show((now-start)/1000);if(time>=doc().duration)pause();else raf=requestAnimationFrame(tick)}
+$('go').onclick=()=>{if(active)return pause();if(time>=doc().duration)show(0);active=true;start=performance.now()-time*1000;$('go').textContent='暂停';raf=requestAnimationFrame(tick)};
+choose(0,false)
+</script></html>

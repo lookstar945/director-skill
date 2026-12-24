@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>放映排练</title>
+<style>
+*{box-sizing:border-box}body{background:#121617;color:#efeae1;max-width:1020px;margin:auto;padding:3vh 4vw;font:16px/1.55 system-ui}
+header,footer,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font-size:23px;margin:0}small,label{color:#b7c7c6}b,output{color:#efc588;font-variant-numeric:tabular-nums}
+main{height:54vh;display:flex;align-items:center;justify-content:center;gap:2%;background:#080a0a;margin:2vh 0;overflow:auto}
+section{max-width:100%;flex:1}img{display:block;width:100%;height:54vh;object-fit:contain}
+article{padding:4%;font-size:clamp(17px,2.4vw,28px);line-height:1.8;max-height:54vh;overflow:auto}
+button{background:#283135;color:inherit;font:inherit;border:1px solid #526064;border-radius:6px;padding:6px 15px;cursor:pointer}
+button:hover{border-color:#efc588}button[aria-pressed=true],#play{background:#efc588;color:#121617}
+input{accent-color:#efc588;cursor:pointer}#seek{width:100%;margin:14px 0}p{font-size:15px;color:#dbd1c1;white-space:pre-line}
+</style>
+<header><h1>放映排练　<b id="name"></b></h1><nav id="versions"></nav></header>
+<main id="stage"></main>
+<footer><output id="clock"></output><small>按原定秒数播放静帧或文字，无声　·　不模拟动作与转场</small></footer>
+<input id="seek" type="range" min="0" step="0.001" value="0" aria-label="放映时间">
+<footer><nav><button id="back">上一拍</button><button id="play">播放</button><button id="next">下一拍</button></nav>
+<label><input id="info" type="checkbox"> 查看导演标注</label></footer><p id="notes"></p>
+<script>
+const shows=/*DATA*/;
+const el=id=>document.getElementById(id);
+let show,t=0,playing=false,origin=0,prev='',points=[];
+function draw(){
+ const now=t>=show.total?Math.max(0,show.total-1e-7):t;
+ const rows=show.rows.filter(r=>r.start<=now && r.end>now);
+ el('seek').value=t;
+ el('clock').textContent=t.toFixed(2)+'  /  '+show.total.toFixed(2)+' 秒';
+ const id=rows.map(r=>r.start+'-'+r.end).join('/')+' '+el('info').checked;
+ if(id===prev)return;
+ prev=id;
+ const stage=el('stage');stage.replaceChildren();
+ if(!rows.length)stage.textContent='此处未标注表演拍';
+ for(const r of rows){
+   const box=document.createElement('section');
+   const item=document.createElement(r.image?'img':'article');
+   if(r.image){item.src=r.image;item.alt='画板读取失败，请核对本地图路径'}
+   else item.textContent=r.cue||'此拍只有时间标记';
+   box.append(item);stage.append(box);
+ }
+ el('notes').textContent=el('info').checked?rows.map(r=>r.start.toFixed(2)+' – '+r.end.toFixed(2)+' s　'+r.note+(r.image?'　'+r.cue:'')).join('\n'):'';
+}
+function go(v){t=Math.max(0,Math.min(v,show.total));origin=performance.now()-1000*t;draw()}
+function toggle(run){playing=run;el('play').textContent=run?'暂停':'播放';go(t>=show.total && run?0:t)}
+function choose(i){
+ show=shows[i];prev='';points=[...new Set([0,...show.rows.map(r=>r.start)])].sort((a,b)=>a-b);
+ el('name').textContent=String.fromCharCode(65+i);
+ [...el('versions').children].forEach((btn,k)=>btn.setAttribute('aria-pressed',i===k));
+ el('seek').max=show.total;toggle(false);go(0)
+}
+if(shows.length>1)shows.forEach((s,i)=>{
+ let b=document.createElement('button');b.textContent='从头看 '+String.fromCharCode(65+i);b.onclick=()=>choose(i);el('versions').append(b)
+});
+el('play').onclick=()=>toggle(!playing);
+el('seek').oninput=e=>go(Number(e.target.value));el('info').onchange=draw;
+el('next').onclick=()=>go(points.find(x=>x>t+.0001)??show.total);
+el('back').onclick=()=>go(points.filter(x=>x<t-.0001).pop()??0);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)toggle(false)});
+function tick(){
+ if(playing){t=Math.min(show.total,(performance.now()-origin)/1000);draw();if(t>=show.total)toggle(false)}
+ requestAnimationFrame(tick)
+}
+choose(0);tick()
+</script></html>

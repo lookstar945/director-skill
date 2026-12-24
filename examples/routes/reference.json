@@ -1,0 +1,9 @@
+{
+  "model": "示意参数，仅供离线排练",
+  "seconds": [3, 12],
+  "integer": true,
+  "limits": [2, 0, 1],
+  "total": 3,
+  "syntax": "at",
+  "mode": "reference"
+}

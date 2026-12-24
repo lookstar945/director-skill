@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>造型研究室</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f1ea;color:#252c2b;font:15px/1.65 system-ui;margin:3vw auto;width:92%;max-width:1540px}
+header,nav,aside{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #cbc6bd;padding-bottom:14px}
+h1{font:600 29px Georgia,serif;margin:0}nav{margin:18px 0}button{font:inherit;border-radius:5px;padding:5px 14px;background:transparent;border:1px solid #b8b5ac;color:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#fff;background:#214946;border-color:#214946}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr));gap:18px}
+figure{margin:0;min-width:0}a{display:block;height:clamp(255px,27vw,430px);overflow:hidden;background:#dedbd4;position:relative;border-radius:6px}
+img{position:absolute;display:block;width:100%;height:100%;object-fit:contain}body.gray img{filter:grayscale(1)}input{accent-color:#214946}
+h2{font-size:18px;margin:.6em 0}small{color:#965533;font-size:13px;margin-right:10px}p{margin:.4em 0;overflow-wrap:anywhere}b{color:#24635b;margin-right:.65em}
+footer{border-top:1px solid #cbc6bd;margin:24px 0;padding:14px 0;color:#586562}body.clean section{display:none}
+body.tiny a{height:120px}body.tiny img{image-rendering:auto}
+body.clean h2{display:none}body.tall a{height:68vh}select{padding:5px;background:transparent;color:inherit;font:inherit;border:1px solid #b8b5ac;border-radius:4px}
+</style>
+<header><h1>造型研究室</h1><aside><select id="distance" aria-label="观看距离"><option value="">正常</option><option value="tiny">缩略辨形</option><option value="tall">放大细查</option></select><label><input id="zoom" type="checkbox" checked> 看局部</label><label><input id="gray" type="checkbox"> 去色</label><label><input id="clean" type="checkbox"> 隐藏评语</label></aside></header>
+<nav></nav><main></main><footer>局部范围由制作者指定，保持原图比例。点图看完整原件。不同焦距与姿势不能直接量身高或骨相。实片观察仅适用于所列条件。</footer>
+<script>
+const data=/*DATA*/;
+const get=s=>document.querySelector(s);
+function add(parent,tag,text){const el=document.createElement(tag);parent.append(el);if(text)el.textContent=text;return el}
+function crop(img){
+ const [x,y,w]=img.focus,p=img.parentElement;
+ if(!img.naturalWidth||!p.clientWidth)return;
+ img.removeAttribute('style');
+ if(!get('#zoom').checked)return;
+ if(img.box){
+   const [l,t,r,b]=img.box;
+   const scale=Math.min(p.clientWidth/((r-l)*img.naturalWidth),p.clientHeight/((b-t)*img.naturalHeight));
+   const W=img.naturalWidth*scale,H=img.naturalHeight*scale;
+   Object.assign(img.style,{width:W+'px',height:H+'px',left:(p.clientWidth-W*(l+r))/2+'px',
+      top:(p.clientHeight-H*(t+b))/2+'px',clipPath:'inset('+[t,1-r,1-b,l].map(v=>100*v+'%').join(' ')+')'});
+   return;
+ }
+ if(w===1)return;
+ const ratio=img.naturalWidth/img.naturalHeight;
+ const width=img.full?Math.min(p.clientWidth/w,p.clientHeight*ratio):p.clientWidth/w;
+ const height=width/ratio;
+ if(img.full)img.style.clipPath='inset(0 '+Math.max(0,1-x-w/2)*100+'% 0 '+Math.max(0,x-w/2)*100+'%)';
+ Object.assign(img.style,{width:width+'px',height:height+'px',left:(p.clientWidth/2-width*x)+'px',top:(p.clientHeight/2-height*(img.full ? .5 : y))+'px'})
+}
+function select(group){
+ for(const b of get('nav').children)b.setAttribute('aria-pressed',b.textContent===group);
+ get('main').replaceChildren();
+ for(const d of data.filter(d=>d.group===group)){
+   const f=add(get('main'),'figure'),a=add(f,'a');a.href=d.url;a.target='_blank';a.rel='noreferrer';
+   const img=add(a,'img');img.box=d.box;img.focus=d.focus;img.full=d.full_height;img.alt='请核对本地图路径';img.onload=()=>crop(img);img.src=d.url;
+   const h=add(f,'h2');add(h,'small',d.kind);h.append(d.title);
+   const s=add(f,'section');
+   for(const [key,name] of [['seen','观察'],['use','采用'],['limit','边界']]){
+     const p=add(s,'p');add(p,'b',name);p.append(d[key])
+   }
+   if(d.kind==='实片')add(s,'small',[d.source,d.time,d.engine,d.version,d.mode].join(' · '));
+ }
+}
+const groups=[...new Set(data.map(d=>d.group))];
+for(const g of groups)add(get('nav'),'button',g).onclick=()=>select(g);
+const refresh=()=>document.querySelectorAll('img').forEach(crop);
+get('#zoom').onchange=refresh;window.onresize=refresh;
+for(const k of ['clean','gray'])get('#'+k).onchange=e=>document.body.classList.toggle(k,e.target.checked);
+get('#distance').onchange=e=>{for(const k of ['tiny','tall'])document.body.classList.toggle(k,k===e.target.value);refresh()};
+select(groups[0]);
+</script></html>

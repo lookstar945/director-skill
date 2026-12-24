@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "brief": "《停表》十秒。她拒绝卖掉父亲的表。锁定表冠缺口、过去与现在同一左眉断痕。现在线先露当票，回到童年时刻，回到现在收表。",
+  "locks":[{"asset":"counter","text":"把铜表收回掌心","event":"收回"},{"asset":"thought","text":"还差一圈。"}],
+  "look": "写实微距，窗侧冷光划过旧铜边，焦点跟着表冠缺口走。红当票是柜台唯一高饱和色。",
+  "voices": {"成年回忆者":{"tone":"成年女性，中低声区，吐字轻，尾音短"}},
+  "adapters": {
+    "portrait":{"driver":"agent","kind":"image","model":"项目生图工具","images":1},
+    "camera":{"driver":"agent","kind":"video","model":"项目参考视频工具","mode":"reference","images":3,"native":true,"max_seconds":10},
+    "reader":{"driver":"agent","kind":"voice","model":"项目朗读工具"}
+  },
+  "jobs":{
+    "now":{"kind":"image","role":"character","subject":"阿黎","stage":"成年","file":"inputs/成年.png"},
+    "young":{"kind":"image","role":"character","subject":"阿黎","stage":"童年","parent":"now","reason":"continuity","route":"portrait","prompt":"以输入人物为同一人，保留左眉断痕、眼距与耳形，九岁，短辫，灰蓝棉衫。"},
+    "watch":{"kind":"image","role":"prop","subject":"铜表","file":"inputs/铜表.png"},
+    "thought":{"kind":"voice","route":"reader","speaker":"成年回忆者","track":"inner","prompt":"还差一圈。","delivery":"像想起一件小事，轻吸后慢说，落在圈字，留住尾气。"},
+    "counter":{"kind":"video","route":"camera","seconds":7,"handles":[0.5,0.5],"native":true,
+      "cast":{"阿黎":"now"},"refs":{"@图片1":"now","@图片2":"watch"},
+      "beats":[{"action":2,"read":1},{"action":1.5,"reaction":1,"hold":0.5}],
+      "prompt":"【参考素材】\n@图片1 成年阿黎的脸与衣着。@图片2 铜表形状与表冠缺口。\n【整体设定】\n{{look}}\n【逐镜演绎】\n柜台侧面近景。阿黎在左，右手把铜表推向右侧红当票，缺口卡住纸边。镜头贴近，手指停在缺口上。\n她抬眼看一眼柜台对面，把铜表收回掌心，肩膀缓慢放松。纸在原位。只听纸边刮响和室内风扇。"},
+    "memory":{"kind":"video","route":"camera","seconds":5,"handles":[0.5,0.5],"native":true,
+      "cast":{"阿黎":"young"},"refs":{"@图片1":"young","@图片2":"watch"},
+      "beats":[{"action":2,"voice":"thought","speech":2,"parallel":1,"reaction":1}],
+      "prompt":"【参考素材】\n@图片1 小阿黎的面容和灰蓝衣衫。@图片2 铜表与表冠缺口。\n【逐镜演绎】\n暖黄台灯下，表冠缺口在画面中央。父亲的粗糙指尖托住孩子的手，慢慢拧动一圈。焦点从指尖移到左侧孩子脸上，她抿唇，眼睛一亮。只有齿轮轻响。"}
+  },
+  "edit":{
+    "target":10,"size":[1280,720],"fps":24,"music_mode":"off",
+    "story":["将典当","学上弦","收回"],"after":{"收回":["学上弦"]},
+    "clips":[
+      {"id":"push","asset":"counter","lane":"现在","src":[0.5,3.5],"events":[["将典当",0.6,3.4]],"leave_state":{"表":"纸边"}},
+      {"id":"wind","asset":"memory","lane":"过去","src":[0.5,4.5],"events":[["学上弦",0.6,4.3]]},
+      {"id":"take","asset":"counter","lane":"现在","src":[3.5,6.5],"events":[["收回",3.6,6.3]],"enter_state":{"表":"纸边"},"leave_state":{"表":"掌心"}}
+    ],
+    "voices":[{"id":"voice","asset":"thought","track":"inner","src":[0,2],"at":4,"window":[3.5,6.5],"enter":"两手接触","stress":"表冠转过","exit":"孩子抬眼前","fallback":"随实录缩短源区，保留眼神"}]
+  }
+}

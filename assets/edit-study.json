@@ -1,0 +1,154 @@
+{
+  "fps": 24,
+  "limit": 15.5,
+  "size": [
+    848,
+    480
+  ],
+  "order": [
+    "分家",
+    "叫亲",
+    "加钱"
+  ],
+  "weights": {
+    "place": 4,
+    "release": 1
+  },
+  "stages": [
+    {
+      "id": "门",
+      "optional": true,
+      "choices": [
+        {
+          "id": "开门",
+          "file": "src.mp4",
+          "frames": [
+            0,
+            56
+          ],
+          "value": {
+            "place": 2
+          },
+          "after": {
+            "门": "开"
+          }
+        }
+      ]
+    },
+    {
+      "id": "走近",
+      "optional": true,
+      "choices": [
+        {
+          "id": "入场",
+          "file": "src.mp4",
+          "frames": [
+            56,
+            118
+          ],
+          "value": {
+            "place": 3
+          },
+          "after": {
+            "站位": "中"
+          }
+        }
+      ]
+    },
+    {
+      "id": "冲突",
+      "choices": [
+        {
+          "id": "有对白",
+          "file": "guide.mp4",
+          "frames": [
+            146,
+            399
+          ],
+          "value": {
+            "place": 1
+          },
+          "events": [
+            "分家",
+            "叫亲",
+            "加钱"
+          ],
+          "keep": [
+            [
+              149,
+              394
+            ]
+          ],
+          "after": {
+            "状态": "报价"
+          }
+        },
+        {
+          "id": "切早",
+          "file": "guide.mp4",
+          "frames": [
+            146,
+            380
+          ],
+          "value": {
+            "place": 100
+          },
+          "events": [
+            "分家",
+            "叫亲",
+            "加钱"
+          ],
+          "keep": [
+            [
+              149,
+              394
+            ]
+          ]
+        },
+        {
+          "id": "原声单人",
+          "file": "src.mp4",
+          "frames": [
+            146,
+            399
+          ],
+          "value": {
+            "place": 200
+          },
+          "events": [
+            "分家",
+            "叫亲",
+            "加钱"
+          ],
+          "reject": "未听到双声报价"
+        }
+      ]
+    },
+    {
+      "id": "收尾",
+      "optional": true,
+      "choices": [
+        {
+          "id": "贴额",
+          "file": "guide.mp4",
+          "frames": [
+            399,
+            488
+          ],
+          "value": {
+            "release": 4
+          },
+          "before": {
+            "状态": "报价"
+          },
+          "keep": [
+            [
+              405,
+              482
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

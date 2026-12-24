@@ -1,0 +1,188 @@
+{
+  "edit": {
+    "target": 20,
+    "fps": 25,
+    "clips": [
+      {
+        "id": "door",
+        "file": "demo-a.mp4",
+        "src": [
+          0,
+          8
+        ],
+        "protect": [
+          [
+            2,
+            4
+          ]
+        ]
+      },
+      {
+        "id": "rain",
+        "file": "demo-b.mp4",
+        "src": [
+          0,
+          6
+        ],
+        "gain": 0
+      },
+      {
+        "id": "reflection",
+        "file": "demo-c.mp4",
+        "src": [
+          1,
+          7
+        ],
+        "gain": 0
+      }
+    ],
+    "no_score": [
+      [
+        7,
+        10
+      ]
+    ]
+  },
+  "brief": {
+    "requested": true,
+    "use": "本地预演",
+    "charts": [
+      "douyin",
+      "apple-cn"
+    ],
+    "scenes": [
+      {
+        "window": [
+          0,
+          7
+        ],
+        "tags": [
+          "悬疑",
+          "克制"
+        ],
+        "shape": "rise",
+        "hit": 5.5,
+        "allow": [
+          "singing",
+          "spoken"
+        ]
+      },
+      {
+        "window": [
+          10,
+          20
+        ],
+        "tags": [
+          "释然",
+          "温暖"
+        ],
+        "allow": [
+          "singing"
+        ],
+        "hit": 14.2
+      }
+    ],
+    "flex": [
+      {
+        "left": "rain",
+        "right": "reflection",
+        "range": [
+          13.6,
+          14.4
+        ],
+        "left_usable": [
+          0,
+          6.5
+        ],
+        "right_usable": [
+          0,
+          7
+        ]
+      }
+    ]
+  },
+  "library": [
+    {
+      "asset": "a",
+      "file": "example-only-a.wav",
+      "title": "示例甲",
+      "artist": "虚构曲库",
+      "authorized": true,
+      "cleared": true,
+      "rights": "仅离线元数据测试，无音频",
+      "uses": [
+        "本地预演"
+      ],
+      "seconds": 30,
+      "parts": [
+        {
+          "kind": "instrumental",
+          "tags": [
+            "悬疑",
+            "克制"
+          ],
+          "src": [
+            10,
+            21
+          ],
+          "hit": 16,
+          "shape": "rise"
+        }
+      ]
+    },
+    {
+      "asset": "b",
+      "file": "example-only-b.wav",
+      "title": "示例乙",
+      "artist": "虚构曲库",
+      "authorized": true,
+      "cleared": true,
+      "rights": "仅离线元数据测试，无音频",
+      "uses": [
+        "本地预演"
+      ],
+      "seconds": 24,
+      "parts": [
+        {
+          "kind": "spoken",
+          "meaning_ok": true,
+          "tags": [
+            "悬疑",
+            "克制"
+          ],
+          "src": [
+            0,
+            9
+          ],
+          "words": [
+            [
+              2,
+              4
+            ]
+          ],
+          "hit": 5.5,
+          "shape": "rise"
+        },
+        {
+          "kind": "singing",
+          "meaning_ok": true,
+          "tags": [
+            "释然",
+            "温暖"
+          ],
+          "src": [
+            10,
+            24
+          ],
+          "words": [
+            [
+              16,
+              19
+            ]
+          ],
+          "hit": 15
+        }
+      ]
+    }
+  ]
+}

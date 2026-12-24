@@ -1,0 +1,81 @@
+{
+  "locks": {
+    "道具": {
+      "subject": "碗",
+      "lane": "家",
+      "from": "S1",
+      "to": "S3",
+      "phrase": "缺口碗",
+      "forbid": [
+        "玻璃碗"
+      ]
+    }
+  },
+  "shots": [
+    {
+      "id": "S1",
+      "scene": "饭桌",
+      "lane": "家",
+      "job": "table",
+      "seconds": 4.5,
+      "start": "母亲在画左",
+      "end": "尾字收得很轻",
+      "visible": [
+        "碗"
+      ],
+      "absent": [
+        "父亲"
+      ],
+      "direction_id": "借口"
+    },
+    {
+      "id": "S2",
+      "scene": "饭桌",
+      "lane": "家",
+      "job": "table",
+      "seconds": 4.5,
+      "start": "同侧切近",
+      "end": "筷子没再响",
+      "visible": [
+        "碗"
+      ],
+      "absent": [
+        "父亲"
+      ],
+      "direction_id": "多摆"
+    },
+    {
+      "id": "S3",
+      "scene": "饭桌",
+      "lane": "家",
+      "job": "door",
+      "seconds": 6,
+      "start": "母亲在画左",
+      "end": "电扇声还在",
+      "visible": [
+        "碗"
+      ],
+      "absent": [
+        "父亲"
+      ],
+      "direction_id": "没说破"
+    }
+  ],
+  "source": [
+    {
+      "quote": "母亲说“你爸加班。”",
+      "shot": "S1",
+      "proof": "你爸加班。"
+    },
+    {
+      "quote": "又把第二双筷子搁到父亲的碗上。",
+      "shot": "S2",
+      "proof": "第二双筷子架上缺口碗"
+    },
+    {
+      "quote": "儿子想提醒她，改成帮她把碗推到父亲的位置。",
+      "shot": "S3",
+      "proof": "把碗往父亲的空座推了半寸"
+    }
+  ]
+}

@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "brief": "无声工艺演示。用蓝晒纸雕解释机械光圈收小，先看轴心，再看孔径变化。仅作离线排演，剪辑时码须以实物复测。",
+  "script": "外圈不转。叶片收拢，中心留一个小孔。",
+  "design": {
+    "工艺": "群青纸面只在裁边露出毛白纤维",
+    "定位": "缺角铜钉始终在十二点"
+  },
+  "adapters": {
+    "demo": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "offline",
+      "mode": "text",
+      "durations": [
+        8
+      ],
+      "native": false,
+      "prompt_format": "plain"
+    }
+  },
+  "jobs": {
+    "iris": {
+      "kind": "video",
+      "route": "demo",
+      "seconds": 8,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": false,
+      "beats": [
+        {
+          "action": 1.5,
+          "read": 1
+        },
+        {
+          "action": 3,
+          "hold": 1.5
+        }
+      ],
+      "prompt": "【整体设定】\n{{design:工艺}}。正俯拍，米白底纸，右侧一道贴纸面的掠光。\n【逐镜演绎】\n镜1｜0–3秒 铜环占画面短边三分之二，中心露出一大片底纸。侧光扫过一排铆点，{{design:定位}}。\n镜2｜3–8秒 同轴靠近，铜钉仍在画面正上方。六片靛蓝纸叶沿固定铆点转入，边缘依次叠住相邻一片，六边形亮孔缩到原先一半。纸边停稳，白孔留在正中。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "纸面": {
+        "孔": "开"
+      }
+    },
+    "source": [
+      {
+        "quote": "外圈不转。",
+        "shot": "S1",
+        "proof": "缺角铜钉始终在十二点"
+      },
+      {
+        "quote": "叶片收拢，中心留一个小孔。",
+        "shot": "S2",
+        "proof": "六边形亮孔缩到原先一半"
+      }
+    ],
+    "shots": [
+      {
+        "id": "S1",
+        "job": "iris",
+        "seconds": 3,
+        "lane": "纸面",
+        "scene": "桌",
+        "start": "铜环占画面短边",
+        "end": "始终在十二点"
+      },
+      {
+        "id": "S2",
+        "job": "iris",
+        "seconds": 5,
+        "lane": "纸面",
+        "scene": "桌",
+        "start": "同轴靠近",
+        "end": "白孔留在正中",
+        "before": {
+          "孔": "开"
+        },
+        "after": {
+          "孔": "小"
+        },
+        "cause": "沿固定铆点转入"
+      }
+    ]
+  },
+  "flow": {
+    "纸的厚度": {
+      "job": "iris",
+      "cue": "{{design:工艺}}",
+      "mark": "纸边",
+      "keep": "明暗来自叠纸和裁边，保留毛白细边",
+      "change": "允许纤维疏密变化"
+    },
+    "参照点不旋转": {
+      "job": "iris",
+      "shot": "S1",
+      "beat": 1,
+      "cue": "{{design:定位}}",
+      "mark": "定点",
+      "keep": "铜钉稳定，排除整张纸转动的错觉",
+      "change": "掠光速度可变",
+      "stage": {
+        "route": {
+          "mode": "text",
+          "model": "offline",
+          "native": false
+        },
+        "art": {
+          "定位": "缺角铜钉"
+        },
+        "exit": {
+          "space": "纸面固定轴·毫米每秒",
+          "state": {
+            "定位": "十二点",
+            "孔径": "开"
+          },
+          "velocity": [
+            0,
+            0
+          ],
+          "proof": "十二点"
+        }
+      }
+    },
+    "看懂缩孔": {
+      "job": "iris",
+      "shot": "S2",
+      "beat": 2,
+      "mark": "终态",
+      "keep": "孔径变化后有读图时间，孔没有完全合死",
+      "change": "调整近景裁切，保留定位钉",
+      "stage": {
+        "enter": {
+          "space": "纸面固定轴·毫米每秒",
+          "state": {
+            "定位": "十二点",
+            "孔径": "开"
+          },
+          "velocity": [
+            0,
+            0
+          ],
+          "from": "参照点不旋转",
+          "tolerance": 0,
+          "proof": "铜钉仍在画面正上方"
+        },
+        "read": 1.3,
+        "after": {
+          "goal": "参照点不旋转",
+          "gap": [
+            3,
+            4
+          ]
+        },
+        "effect": {
+          "source": "沿固定铆点转入",
+          "receiver": "六边形亮孔缩到原先一半",
+          "tail": "白孔留在正中"
+        }
+      }
+    }
+  },
+  "edit": {
+    "target": 7,
+    "video_only": true,
+    "fps": 24,
+    "size": [
+      1080,
+      1080
+    ],
+    "music_mode": "off",
+    "story": [
+      "定位",
+      "收孔"
+    ],
+    "clips": [
+      {
+        "id": "demo",
+        "asset": "iris",
+        "src": [
+          0.5,
+          7.5
+        ],
+        "lane": "纸面",
+        "events": [
+          [
+            "定位",
+            0.5,
+            3
+          ],
+          [
+            "收孔",
+            3,
+            7.5
+          ]
+        ]
+      }
+    ],
+    "rhythm": {
+      "marks": {
+        "纸边": {
+          "clip": "demo",
+          "track": "picture",
+          "src": [
+            4,
+            5
+          ]
+        },
+        "定点": {
+          "clip": "demo",
+          "track": "picture",
+          "src": [
+            1,
+            2.7
+          ]
+        },
+        "终态": {
+          "clip": "demo",
+          "track": "picture",
+          "src": [
+            6,
+            7.5
+          ]
+        }
+      },
+      "gaps": [
+        [
+          "定点",
+          "终态",
+          2,
+          4
+        ]
+      ]
+    }
+  },
+  "inspection": {
+    "require_uses": true,
+    "uses": {
+      "S1": {
+        "clip": "demo",
+        "src": [
+          0.5,
+          3
+        ],
+        "reason": "示例预排，识别定位钉"
+      },
+      "S2": {
+        "clip": "demo",
+        "src": [
+          3,
+          7.5
+        ],
+        "reason": "示例预排，保留完整缩孔和停顿"
+      }
+    }
+  }
+}
