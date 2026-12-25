@@ -1,4 +1,5 @@
 """Rehearse selected story turns against actual timed shot text. Never submits anything."""
+import project_io
 import argparse
 from collections import Counter
 import json
@@ -167,9 +168,9 @@ def main():
     parser.add_argument("--out",type=Path)
     a=parser.parse_args()
     try:
-        prompts = (sources(json.loads(a.plan.read_text(encoding="utf-8-sig"))) if a.plan
+        prompts = (sources(project_io.read(a.plan)) if a.plan
                    else board(a.board.read_text(encoding="utf-8-sig")))
-        report=audit(json.loads(a.brief.read_text(encoding="utf-8-sig")),prompts)
+        report=audit(project_io.read(a.brief),prompts)
         if a.out:
             require(a.out.suffix.lower()==".html","请使用新 HTML 文件名")
             html=page(report)

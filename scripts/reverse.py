@@ -8,15 +8,19 @@ from pathlib import Path
 import subprocess
 import sys
 
+if __name__=="__main__" and sys.flags.isolated:
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+from project_io import read, write as write_json
+
+
+def write(path,obj):
+    """Retain the original obj keyword for callers of this bridge."""
+    write_json(path,obj)
+
+
 def require(ok,msg):
     if not ok:
         raise ValueError(msg)
-
-def write(path,obj):
-    path.write_text(json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
-
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 def digest(path):
     with path.open('rb') as f:
@@ -235,7 +239,6 @@ def focus(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="cmd",required=True)
-    sys.path.insert(0,str(Path(__file__).resolve().parent))
     for k in ("analyze","focus","compare","plan"):
         q=sub.add_parser(k)
         if k in ("compare","plan"):

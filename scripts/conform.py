@@ -43,6 +43,9 @@ def windows(log, spec, rows, data=None):
         flow.check_windows(data,result)
         import sizelink
         sizelink.order(data,result)
+    if data is not None and "moments" in data:
+        import setpieces
+        setpieces.timeline(data,result)
     if data is not None and "combat" in data:
         import combat
         combat.audit(data,table=result)

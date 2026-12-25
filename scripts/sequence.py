@@ -1,4 +1,5 @@
 """Offline evidence and decision helpers for cinematic-director."""
+import project_io
 from pathlib import Path
 import json
 import math
@@ -404,7 +405,7 @@ if __name__=="__main__":
     p.add_argument("file",type=Path)
     opts=p.parse_args()
     try:
-        out=methods[opts.mode](json.loads(opts.file.read_text(encoding="utf-8-sig")))
+        out=methods[opts.mode](project_io.read(opts.file))
     except (TypeError,ValueError,OSError,KeyError,ArithmeticError) as e:
         p.error(str(e))
     print(json.dumps(out,ensure_ascii=False,indent=2))

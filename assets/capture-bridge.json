@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "brief": "雷击石桥后，由同一张已复核实帧派生两个空景。二者独立观察断口，避免误接追兵动作。未提供实际图片。",
+  "adapters": {
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "项目参考视频入口",
+      "mode": "reference",
+      "images": 1,
+      "native": true,
+      "max_seconds": 10
+    },
+    "paint": {
+      "driver": "agent",
+      "kind": "image",
+      "model": "项目双图生图入口",
+      "images": 2
+    }
+  },
+  "jobs": {
+    "bridge": {
+      "kind": "image",
+      "role": "scene",
+      "subject": "石桥",
+      "stage": "base",
+      "file": "inputs/bridge.png"
+    },
+    "strike": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "bridge"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 石桥形态、石狮和桥板位置。\n【逐镜演绎】\n镜1｜0–5秒 岸边全景，北岸石狮旁第三块桥板完好。白雷劈中桥板，石板坠河，第三块桥板只剩半人宽的断口，东沿卡着三角残石。石屑落水。"
+    },
+    "broken": {
+      "kind": "image",
+      "role": "frame",
+      "subject": "石桥",
+      "stage": "断桥",
+      "file": "inputs/broken.png"
+    },
+    "reverse": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "broken"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 石桥形态、石狮和桥板位置。\n【逐镜演绎】\n镜1｜0–5秒 从北岸回望，石狮在近侧，第三块桥板只剩半人宽的断口，东沿卡着三角残石。雷光已退，灰尘顺风变薄，追兵的靴尖在断口前停住。"
+    },
+    "side": {
+      "kind": "image",
+      "role": "frame",
+      "subject": "石桥",
+      "stage": "断桥",
+      "file": "inputs/side.png"
+    },
+    "watch": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "side"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 石桥形态、石狮和桥板位置。\n【逐镜演绎】\n镜1｜0–5秒 从东岸平视，石狮在画右，第三块桥板只剩半人宽的断口，东沿卡着三角残石。雷光已退，灰尘顺风变薄，一股水花穿过断口。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "当下": {
+        "桥面": "base"
+      }
+    },
+    "scene_states": {
+      "石桥": {
+        "key": "桥面",
+        "stages": {
+          "base": {
+            "cue": "第三块桥板完好",
+            "refs": [
+              "bridge"
+            ]
+          },
+          "断桥": {
+            "cue": "第三块桥板只剩半人宽的断口",
+            "refs": [
+              "broken",
+              "side"
+            ]
+          }
+        }
+      }
+    },
+    "shots": [
+      {
+        "id": "strike",
+        "job": "strike",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "岸边全景",
+        "end": "石屑落水",
+        "before": {
+          "桥面": "base"
+        },
+        "after": {
+          "桥面": "断桥"
+        },
+        "cause": "白雷劈中桥板"
+      },
+      {
+        "id": "reverse",
+        "job": "reverse",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "从北岸回望",
+        "end": "靴尖在断口前停住",
+        "before": {
+          "桥面": "断桥"
+        }
+      },
+      {
+        "id": "watch",
+        "job": "watch",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "从东岸平视",
+        "end": "水花穿过断口",
+        "before": {
+          "桥面": "断桥"
+        }
+      }
+    ],
+    "capture": {
+      "broken": {
+        "source": "strike",
+        "derive": {
+          "parent": "bridge",
+          "route": "paint",
+          "keep": "桥墩间距、石狮造型、水位和天光",
+          "change": "第三块桥板的缺口和东侧三角残石",
+          "view": "北岸向南侧俯看，空景，不带人物",
+          "landmarks": "石狮在近侧，桥东沿在画左"
+        }
+      },
+      "side": {
+        "source": "strike",
+        "derive": {
+          "parent": "bridge",
+          "route": "paint",
+          "keep": "桥墩间距、石狮造型、水位和天光",
+          "change": "第三块桥板的缺口和东侧三角残石",
+          "view": "东岸向西平视，空景，不带人物",
+          "landmarks": "北岸石狮在画右，三角残石在近侧"
+        }
+      }
+    }
+  }
+}

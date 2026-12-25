@@ -157,6 +157,7 @@ class Story(unittest.TestCase):
     def test_assemble_observed_bounds(self):
         self.p.pop("edit")
         project=object.__new__(director.Project)
+        project.watch_wait={}
         project.source=self.p
         project.profiles=director.routes(self.p)
         project.jobs=director.compile_plan(self.p,project.profiles)[0]["jobs"]

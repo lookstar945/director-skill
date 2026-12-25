@@ -1,4 +1,5 @@
 """Compare viable timelines under one shared set of editorial priorities."""
+import project_io
 import argparse
 from pathlib import Path
 import json
@@ -47,7 +48,7 @@ if __name__=="__main__":
     p.add_argument("study",type=Path)
     p.add_argument("--out",type=Path)
     a=p.parse_args()
-    result=compare(**json.loads(a.study.read_text(encoding="utf-8-sig")))
+    result=compare(**project_io.read(a.study))
     if a.out:
         require(a.out.resolve().parent==a.study.resolve().parent,"需保留原素材的相对路径")
         with a.out.open("x",encoding="utf-8") as f:

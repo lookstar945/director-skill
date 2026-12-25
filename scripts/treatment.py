@@ -1,6 +1,7 @@
 """Selective offline direction aids. No network, provider calls or prompt injection."""
 import argparse
 import json
+import stylebook
 from pathlib import Path
 from roughcut import require, label, span, number
 
@@ -13,22 +14,26 @@ def cards(media=(),formats=(),motions=()):
     for key,names in zip(TITLES,(media,formats,motions)):
         if not names:
             continue
-        db=json.loads((ROOT/(key+".json")).read_text(encoding="utf8"))
+        if key=="media-language":
+            db,_,_,aliases=stylebook.index()
+        else:
+            db=json.loads((ROOT/(key+".json")).read_text(encoding="utf8"))
         if names==["*"]:
             result[key]=list(db)
             continue
         for name in names:
-            if name in db:
-                result.setdefault(key,{})[name]=dict(zip(TITLES[key],db[name]))
+            selected=stylebook.choose(name,aliases) if key=="media-language" else name
+            if selected in db:
+                result.setdefault(key,{})[name]=dict(zip(TITLES[key],db[selected]))
             else:
                 result.setdefault("待推导",[]).append({"类别":key,"名称":name,"核对":TITLES[key]})
     return result
 
 def atelier(names):
-    data=json.loads((ROOT/"atelier.json").read_text(encoding="utf8"))
+    _,data,_,aliases=stylebook.index()
     if names==["*"]:
         return list(data)
-    return {key:data.get(key,{"待推导":"从图例区分结构、运动、反射与媒介边界；换一个主体做迁移试写。"}) for key in names}
+    return {key:data.get(stylebook.choose(key,aliases),{"待推导":"从图例区分结构、运动、反射与媒介边界；换一个主体做迁移试写。"}) for key in names}
 
 
 def main():
@@ -38,9 +43,12 @@ def main():
     parser.add_argument("--format",action="append",default=[])
     parser.add_argument("--motion",action="append",default=[])
     parser.add_argument("--atelier",action="append",default=[])
+    parser.add_argument("--style")
     parser.add_argument("--plan",type=Path)
     a=parser.parse_args()
     out=cards(a.media,a.format,a.motion)
+    if a.style:
+        out["画风"]=stylebook.query(a.style)
     if a.atelier:
         out["美术案例"]=atelier(a.atelier)
     if a.plan:
@@ -49,7 +57,7 @@ def main():
         require(plan.get("treatment"),"未登记 treatment")
         director.execute("plan",plan=plan)
         out.update(checked=list(plan["treatment"]),submitted=False)
-    require(out,"请选择 --media、--format、--motion、--atelier 或 --plan")
+    require(out,"请选择 --style、--media、--format、--motion、--atelier 或 --plan")
     print(json.dumps(out,ensure_ascii=False,indent=2))
 
 
@@ -93,20 +101,21 @@ def references(job,items,body,name):
         require(source["carry"]!=source["exclude"],name+" 同一参考项同时保留与排除")
 
 def validate(data,profiles):
+    import flow
     book=data["treatment"]
     require(isinstance(book,dict) and book and book.keys()<=data["jobs"].keys(),"treatment 缺任务或任务未知")
     for name,r in book.items():
         job=data["jobs"][name]
         require(job["kind"] in ("image","video") and "file" not in job,name+" 仅检查生成正文")
         text=job["prompt"]
-        allowed={"locks","forbid","motions","sources","mode","replace","needs","basis","media","format"}
+        allowed={"style_link","locks","forbid","motions","sources","mode","replace","needs","basis","media","format"}
         require(isinstance(r,dict) and set(r)<=allowed,name+" 未知创作字段")
-        require(any(r.get(k) for k in ("locks","motions","sources","needs")),name+" 缺实质检查项")
+        require(any(r.get(k) for k in ("locks","motions","sources","needs","style_link")),name+" 缺实质检查项")
         require(all(isinstance(r.get(k,[]),list) for k in ("sources","motions","needs","forbid")),
                 name+" 参考、动作、能力和排除词须为数组")
         require(isinstance(r.get("locks",{}),dict),name+" locks 须为对象")
         for dim,phrase in r.get("locks",{}).items():
-            require(label(dim) and label(phrase) and phrase in text,name+" 最终稿缺 "+str(dim))
+            require(label(dim) and label(phrase) and flow.expand(phrase,data) in text,name+" 最终稿缺 "+str(dim))
         for phrase in r.get("forbid",[]):
             require(label(phrase) and phrase not in text,name+" 最终稿含排除片段 "+phrase)
         references(job,r.get("sources",[]),text,name)
@@ -133,6 +142,7 @@ def validate(data,profiles):
                         name+" 能力待核 "+key)
                 if key=="native":
                     require(job.get("native") is True and p.get("native") is True,name+" 当前未启用原生声音")
+    data["_style_review"]=stylebook.continuity(data)
 
 
 if __name__=="__main__":

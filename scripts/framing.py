@@ -1,4 +1,5 @@
 """Sample a proposed camera cut against shared world-space tracks. No media or orders."""
+import project_io
 import argparse
 import bisect
 import json
@@ -247,7 +248,7 @@ def main():
     try:
         reports=[]
         for p in args.files:
-            raw=json.loads(p.read_text(encoding="utf-8-sig"))
+            raw=project_io.read(p)
             doc=raw.get("plan",raw)
             boards=perspective.boards(doc) if "previs" in doc else [doc]
             reports.extend(simulate(b) for b in boards)

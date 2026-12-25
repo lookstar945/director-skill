@@ -1,4 +1,5 @@
 """Local, timestamp-accurate contact review. Images and mixed-track levels, no sound output."""
+import project_io
 import argparse
 import base64
 import hashlib
@@ -144,7 +145,11 @@ def assess(notes,sha,pts,levels,targets=None):
         else:
             status="四点顺序成立，需连看中间过程"
         holds.append(dict(name=name,ids=ids,status=status))
-    return dict(sha256=sha,frames=len(pts),observations=list(table.values()),links=links,holds=holds)
+    report=dict(sha256=sha,frames=len(pts),observations=list(table.values()),links=links,holds=holds)
+    if "rhythm" in notes:
+        import rhythm
+        report["rhythm"]=rhythm.evaluate(notes["rhythm"],table)
+    return report
 
 
 def page(report,images,title):
@@ -155,6 +160,12 @@ def page(report,images,title):
          '<p>帧号从 0 起，秒数相对首帧。观察为人工记录。灰字是邻近 ±120 毫秒内最响的 20 毫秒混音窗口，只作实听定位，不判定声源或同步。</p>']
     if report.get("crop"):
         out.append("<p>画面局部，左、上、宽、高（像素）　"+h(str(report["crop"]))+"</p>")
+    if report.get("rhythm"):
+        out.append("<h2>动作节奏</h2><p>依次列出起动到峰值、峰值到反馈、反馈到余势的实测间隔。只复核已标记的点和区间，仍须连看中间动作。</p>")
+    for row in report.get("rhythm",[]):
+        intervals=" / ".join(f"{g:.3f} 秒" for g in row["gaps"]) if row["gaps"] else "待复看"
+        out.append("<p><b>"+h(row["name"])+"</b>　"+h(row["status"])+"<br>"+
+                   " → ".join(map(h,row["ids"]))+"<br>"+intervals+"</p>")
     for row in report["holds"]:
         out.append("<p><b>"+h(row["name"])+"</b>　"+h(row["status"])+"<br>"+
                    " → ".join(h(k) for k in row["ids"])+"</p>")
@@ -200,7 +211,7 @@ def main():
             data=director.compile_plan(p,director.routes(p))[0]
             goals={k:v["cue"] for k,v in data.get("flow",{}).items() if "cue" in v}
         if args.notes:
-            notes=json.loads(args.notes.read_text(encoding="utf-8-sig"))
+            notes=project_io.read(args.notes)
         else:
             a,b=span(args.window)
             notes=dict(sha256=sha,observations=[dict(id=str(i),frame=i,note="待看片",status="unclear")

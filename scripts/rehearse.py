@@ -1,4 +1,5 @@
 """Read a local director plan or timed still boards. No generation, rendering or job writes."""
+import project_io
 import argparse
 import json
 import math
@@ -86,7 +87,7 @@ def boards(doc, root, target):
 def render(paths,target):
     shows=[]
     for path in paths:
-        rows,total=boards(json.loads(path.read_text(encoding="utf-8-sig")),path.resolve().parent,target)
+        rows,total=boards(project_io.read(path),path.resolve().parent,target)
         shows.append(dict(rows=rows,total=total))
     payload=json.dumps(shows,ensure_ascii=False,allow_nan=False).replace("<",r"\u003c")
     template=Path(__file__).with_name("rehearse.html").read_text(encoding="utf-8-sig")

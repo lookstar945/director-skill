@@ -85,7 +85,7 @@ class States(TestCase):
             def decode(src,window,out):
                 if out:
                     for i,_ in enumerate(out[1],1):
-                        (folder/f"{i:02d}.png").write_bytes(b"frame")
+                        (out[0]/f"{i:02d}.png").write_bytes(b"frame")
                     return [i/10 for i in out[1]],b""
                 return [i/10 for i in range(5)],bytes([80,120])*(5*fp.W*fp.H//2)
             with patch.object(fp,"probe",return_value=[1]),patch.object(fp,"decode",decode),patch.object(
@@ -93,4 +93,5 @@ class States(TestCase):
                 result=fp.scan(path,folder,[0,.5],guards={"袖":self.g})
             self.assertEqual(result["status"],"no_candidate")
             self.assertTrue((folder/"guards.json").is_file())
+            self.assertTrue(all((folder/f["file"]).is_file() for f in result["frames"]))
             self.assertTrue(all(not f["rank"] for f in result["frames"]))

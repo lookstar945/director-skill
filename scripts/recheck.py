@@ -1,4 +1,5 @@
 """Inspect local takes, compare compliant substitutions and remeasure the visual prototype."""
+import project_io
 import argparse
 import json
 import hashlib
@@ -134,7 +135,7 @@ def main():
     cmd.add_argument("out",type=Path)
     cmd.add_argument("--preview",action="store_true")
     args=cmd.parse_args()
-    req=json.loads(args.request.read_text(encoding="utf-8-sig"))
+    req=project_io.read(args.request)
     root=args.media.resolve()
     require(not args.out.exists(),"请另选输出目录")
     notes=inspect_sources(req["study"],root)

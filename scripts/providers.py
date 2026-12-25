@@ -3,13 +3,13 @@ import base64
 import json
 import mimetypes
 import os
-from pathlib import Path
 import re
 import urllib.request as http
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, quote
 
 from roughcut import require, probe
+from project_io import read, unique
 
 FAL = "https://queue.fal.run/"
 FAL_HOSTS = ["fal.media", "fal.run", "fal.ai"]
@@ -37,7 +37,7 @@ def profiles():
                 p.update(audio=3, video=3, total=12)
         result[key] = p
     if os.environ.get("CINE_CONFIG"):
-        for key, p in json.loads(Path(os.environ["CINE_CONFIG"]).read_text("utf-8-sig")).items():
+        for key, p in read(os.environ["CINE_CONFIG"]).items():
             require(key not in result and p["driver"] == "queue", "自定义入口重名或协议错误")
             u = urlsplit(p["base"])
             require((u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost","127.0.0.1")))
@@ -68,13 +68,16 @@ def validate(p, job):
         require(opts.get("is_instrumental") is True or opts.get("lyrics"), "请指定纯音乐或歌词")
 
 
+def packet(j):
+    return {k:j[k] for k in ("kind","mode","prompt","options","native","seconds","delivery") if k in j}
+
+
 def make_body(p, job, inputs):
     """Use the exact byte snapshots that were verified by the engine."""
     kind = job["kind"]
     opts = job.get("options", {}).copy()
     if p["driver"] == "queue":
-        req = {k:job[k] for k in ("kind","prompt","mode","seconds","native","options","delivery") if k in job}
-        return dict(req, model=p["model"], inputs=inputs)
+        return dict(packet(job), model=p["model"], inputs=inputs)
     s = job["prompt"]
     if kind == "voice":
         return dict(opts, text=s, output_format="url")
@@ -105,14 +108,14 @@ def prepare(p, job, files):
     require(token or (p["driver"]=="queue" and p.get("anonymous") is True), "缺少入口凭据")
     inputs = {}
     duration = {"音频":0,"视频":0}
+    require(sum(f.stat().st_size for f in files.values()) <= p.get("max_bytes", 80_000_000),
+            "附件超过内联限制，请改用支持文件上传的入口")
     for tag, path in files.items():
         if p["driver"] == "fal" and p.get("mode") == "reference":
             if tag[1:3] in duration:
                 duration[tag[1:3]] += probe(path, "audio" if tag.startswith("@音频") else "video")[0]
             require(path.stat().st_size <= {"图片":30,"音频":15,"视频":50}[tag[1:3]]*10**6,
                     "参考文件过大")
-        require(sum(f.stat().st_size for f in files.values()) <= p.get("max_bytes", 80_000_000),
-                "附件超过内联限制，请改用支持文件上传的入口")
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         raw = path.read_bytes()
         import hashlib
@@ -135,7 +138,53 @@ class Declined(ValueError):
     """Explicit refusal or terminal error. A timeout is never a refusal."""
 
 
-def request(p, suffix, body=None, nonce=None):
+class ContentDeclined(Declined):
+    """Only a typed content error. Never persist provider prose or rejected media."""
+
+    def __init__(self, fields, categories):
+        self.review = dict(fields=sorted(fields), categories=sorted(categories))
+        super().__init__("服务明确报告内容限制，核对实际画面、声音及引用后再改稿，勿原样重投")
+
+
+_POLICY_CODES = {"content_policy_violation", "image_content_policy_violation",
+                 "content_filter", "responsibleaipolicyviolation"}
+_CATEGORIES = {"violence", "sexual", "self-harm", "hate", "harassment", "illicit", "model_moderated"}
+_FIELDS = {"prompt", "prompts", "negative_prompt", "text", "input_image", "image",
+           "image_url", "image_urls", "end_image_url", "video_url", "video_urls",
+           "audio_url", "audio_urls", "images", "inputs"}
+
+
+def policy_refusal(data):
+    """Read error envelopes only. A loc is a review lead, not proof of individual cause."""
+    fields, categories = set(), set()
+    found = False
+    pending = [(data, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        if depth < 4:
+            for key in ("error", "innererror", "detail", "errors"):
+                child = node.get(key)
+                pending.extend((v, depth+1) for v in (child if isinstance(child, list) else [child]))
+        if not any(isinstance(node.get(k), str) and node[k].lower() in _POLICY_CODES
+                   for k in ("type", "code", "error_type")):
+            continue
+        found = True
+        labels = node.get("categories")
+        if isinstance(labels, list):
+            categories.update(s for s in labels if isinstance(s, str) and s in _CATEGORIES)
+        loc = node.get("loc")
+        if isinstance(loc, list):
+            path = loc[1:] if loc[:1] == ["body"] else loc
+            if path and isinstance(path[0], str) and path[0] in _FIELDS:
+                index = path[1] if len(path)>1 else None
+                suffix = f"[{index}]" if type(index) is int and 0<=index<=9999 else ""
+                fields.add(path[0]+suffix)
+    return ContentDeclined(fields, categories) if found else None
+
+
+def request(p, suffix, body=None, nonce=None, *, final_result=False):
     token = os.getenv(p.get("env") or "CINE_TOKEN", "")
     headers = {"Accept":"application/json"}
     if token and not p.get("anonymous"):
@@ -149,11 +198,23 @@ def request(p, suffix, body=None, nonce=None):
     req = http.Request(p["base"].rstrip("/")+"/"+suffix, data=data, headers=headers)
     try:
         with http.build_opener(NoRedirect()).open(req,timeout=60) as resp:
-            return json.loads(resp.read(8_000_000))
+            return json.loads(resp.read(8_000_000),object_pairs_hook=unique)
     except HTTPError as exc:
-        if body is not None and exc.code in {400,401,403,404,413,415,422}:
-            raise Declined("拒绝提交 HTTP "+str(exc.code)) from None
-        raise OSError("服务 HTTP "+str(exc.code)) from None
+        try:
+            # Only the submit rejection or a terminal result can settle an order.
+            if ((body is not None and exc.code in {400,403,422}) or
+                    (final_result and exc.code == 422)):
+                try:
+                    refusal = policy_refusal(json.loads(exc.read(65536),object_pairs_hook=unique))
+                except (ValueError, OSError, RecursionError):
+                    refusal = None
+                if refusal:
+                    raise refusal from None
+            if body is not None and exc.code in {400,401,403,404,413,415,422}:
+                raise Declined("拒绝提交 HTTP "+str(exc.code)+"，未确认内容原因") from None
+            raise OSError("服务 HTTP "+str(exc.code)) from None
+        finally:
+            exc.close()
 
 
 def receipt(p, ident):
@@ -174,14 +235,21 @@ def poll(p, ident, kind):
     fal = p["driver"]=="fal"
     result = request(p, prefix+("/status" if fal else ""))
     state = result["status"]
-    if state in ("FAILED","CANCELLED") or (state=="COMPLETED" and result.get("error")):
-        raise Declined("服务报告任务失败")
+    if state in ("FAILED","CANCELLED","COMPLETED"):
+        refusal = policy_refusal(result)
+        if refusal:
+            raise refusal
+        if state != "COMPLETED" or result.get("error") or result.get("error_type"):
+            raise Declined("服务报告任务失败，未确认内容原因")
     if state in ("IN_QUEUE","IN_PROGRESS"):
         return None
     require(state == "COMPLETED", "未知状态，请核对回执")
     if not fal:
         return result["url"]
-    result = request(p, prefix)
+    result = request(p, prefix, final_result=True)
+    refusal = policy_refusal(result)
+    if refusal:
+        raise refusal
     return (result["images"][0] if kind=="image" else result["video" if kind=="video" else "audio"])["url"]
 
 

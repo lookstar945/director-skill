@@ -15,34 +15,19 @@ import threading
 import time
 import uuid
 
+import watch
 import cutreview
 import musicprobe
 import providers
+from providers import packet
 import roughcut
 import sourceview
-from production_plan import allocate, compile_plan, digest, timeline, tracks
+from project_io import unique, read, write, publish_directory
+from production_plan import plan_defaults, allocate, compile_plan, digest, timeline, tracks
 from roughcut import require, label, probe, run, number, span
 
 ACTIVE={"sending","unknown","queued","claimed"}
 GLOBAL={"doctor","plan","allocate"}
-
-
-def unique(pairs):
-    require(len(dict(pairs))==len(pairs),"重复 JSON 键")
-    return dict(pairs)
-
-
-def read(path):
-    return json.loads(path.read_text("utf-8-sig"),object_pairs_hook=unique)
-
-
-def write(path, data):
-    stage=path.with_name("."+uuid.uuid4().hex+".tmp")
-    with stage.open("x",encoding="utf-8") as out:
-        json.dump(data,out,ensure_ascii=False,indent=2,allow_nan=False)
-        out.flush()
-        os.fsync(out.fileno())
-    stage.replace(path)
 
 
 def sha(path):
@@ -65,7 +50,7 @@ ENGINE_ID=_engine_id()
 def review_changes(old,new):
     """The impact preview and the saved project must agree about stale approvals."""
     fields=("brief","script","direction","locks","shotmap","treatment","inspection",
-            "flow","dimensions","combat","transforms","previs","shortform","design",
+            "flow","moments","dimensions","combat","transforms","previs","shortform","design",
             "look","voices","vfx","deliver")
     return [k for k in fields if old.get(k)!=new.get(k)]
 
@@ -149,13 +134,12 @@ def public(p):
              "prompt_format","prompt_bytes","max_shots")}
 
 
-def packet(j):
-    return {k:j[k] for k in ("kind","mode","prompt","options","native","seconds","delivery") if k in j}
-
-
 def summary(data,graph,order):
     return {k:dict(needs=sorted(graph[k]),request=packet(data["jobs"][k]),refs=data["jobs"][k]["refs"],
-                   spans=data["jobs"][k].get("spans",[])) for k in order}
+                   spans=data["jobs"][k].get("spans",[]),
+                   **({"capture":data["jobs"][k]["_capture"]} if "_capture" in data["jobs"][k] else {}),
+                   **({"check_seams":data["jobs"][k]["_seams"]} if "_seams" in data["jobs"][k] else {}))
+            for k in order}
 
 
 class Project:
@@ -167,16 +151,14 @@ class Project:
         self.records=self.db["records"]
         self.source=proposed if proposed is not None else self.db.get("plan")
         require(self.source,"尚未建立工程")
-        # Unmarked saved v1 plans compiled props as three views. Preserve their signatures.
-        old=self.db.get("plan")
-        if "prop_default" not in self.source:
-            self.source=dict(self.source,prop_default=old.get("prop_default","three") if old else "single")
+        self.source=plan_defaults(self.source,self.db.get("plan"))
         self.profiles=routes(self.source)
-        self.data,self.graph,self.order=compile_plan(self.source,self.profiles)
+        self.data,self.graph,self.order=compile_plan(self.source,self.profiles,records=self.records)
         self.jobs=self.data["jobs"]
         self.media=local(base,".cine")
         self.media.mkdir(exist_ok=True)
         self.reconcile(proposed is not None)
+        self.watch_wait=watch.held(self)
 
     def save(self,event,key=""):
         with self.mutex:
@@ -198,6 +180,14 @@ class Project:
         for key in affected:
             r=self.records.get(key,{})
             require(r.get("phase") not in ACTIVE,key+" 尚有在途或未知订单，须先查清")
+        if affected and self.data.get("shotmap",{}).get("shared_frames"):
+            import handoffplan
+            for target in handoffplan.recheck(self.data,affected):
+                receipt=self.records.get(target,{})
+                if receipt.get("phase")=="approved":
+                    receipt["phase"]="review"
+                    receipt.pop("observed_states",None)
+                    receipt.pop("note",None)
         for key in sorted(affected):
             if key in self.records:
                 self.db["history"].append([key,self.records.pop(key)])
@@ -225,16 +215,15 @@ class Project:
                 path=local(self.base,r["path"])
                 if not path.is_file() or r["sha256"]!=sha(path):
                     bad.add(key)
-        if bad and not change and any(i in self.records and self.records[i].get("phase")=="approved" for i in bad):
-            # Regeneration must remain opt-in after changed or missing bytes.
-            self.db["changed"]=sorted(bad)
         dirty=set(bad)
         for key in self.order:
             if self.graph[key]&dirty:
                 dirty.add(key)
+        # Losing an unapproved return must not silently authorize a replacement order either.
+        if not change and any(self.records.get(k,{}).get("phase") not in (None,"pending") for k in dirty):
+            self.db["changed"]=sorted(set(self.db.get("changed",[]))|dirty)
         # If an input changes mid-order, retain the old receipts until resolved.
         if not change and any(self.records.get(k,{}).get("phase") in ACTIVE for k in dirty):
-            self.db["changed"]=sorted(dirty)
             self.db.pop("current",None)
             self.save("await-reconciliation")
             return
@@ -262,20 +251,36 @@ class Project:
             self.save("plan" if change else "open")
 
     def blocked(self,key):
-        return sorted(k for k in self.graph[key] if self.records[k]["phase"]!="approved")
+        return sorted({k for k in self.graph[key] if self.records[k]["phase"]!="approved"} |
+                      (set(self.watch_wait.get(key,[]))-{key}))
 
     def status(self):
         status=deepcopy(self.records)
         for key,r in status.items():
             r["waiting"]=self.blocked(key)
+            if key in self.data.get("_style_review",{}):
+                r["style_review"]=self.data["_style_review"][key]
+            if key in self.watch_wait:
+                r["watch_wait"]=self.watch_wait[key]
+            if self.jobs[key]["kind"]=="video" and r["phase"]=="review":
+                checks=watch.checklist(self.data,key)
+                if checks:
+                    r["watch_list"]=checks
+            if self.jobs[key].get("_seams"):
+                r["check_seams"]=self.jobs[key]["_seams"]
             if r["phase"]=="pending" and not r["waiting"] and not self.db.get("changed"):
                 j=self.jobs[key]
-                r["ready"]="local" if "file" in j else self.profiles[j["route"]]["driver"]
+                if "_capture" in j:
+                    r["capture"]=j["_capture"]
+                else:
+                    r["ready"]="local" if "file" in j else self.profiles[j["route"]]["driver"]
         return dict(project=str(self.base),revision=self.db["revision"],changed=self.db.get("changed",[]),
                     jobs=status,render=self.db.get("current"))
 
-    def inputs(self,key):
-        require(not self.blocked(key),key+" 依赖未核实")
+    def inputs(self,key,receiving=False):
+        waiting=self.blocked(key)
+        require(not waiting or (receiving and all(self.records[k].get("watch_hold") for k in waiting)),
+                key+" 依赖未核实")
         j=self.jobs[key]
         for b in j.get("beats",[]):
             if b.get("voice"):
@@ -290,10 +295,40 @@ class Project:
         meta=info(path,self.jobs[key])
         self.update(key,"review",path=str(path.relative_to(self.base)),**meta)
 
+    def receipt_profile(self,key):
+        job=self.jobs[key]
+        profile=self.profiles[job["route"]]
+        record=self.records[key]
+        # A legacy order without an endpoint is bound by its original job signature.
+        matches=(record["endpoint"]==digest(profile) if "endpoint" in record else
+                 record.get("signature")==digest([job,profile,None]))
+        require(matches,"入口已变，先恢复原配置核单")
+        return profile
+
+    def check_receipt(self,key,ident):
+        with self.mutex:
+            profile=self.receipt_profile(key)
+            providers.receipt(profile,ident)
+            endpoint=digest(profile)
+            for other,row in self.records.items():
+                if other==key or row.get("request_id")!=ident or row["phase"]=="failed":
+                    continue
+                owner=row.get("endpoint")
+                if owner is None:
+                    owner=digest(self.receipt_profile(other))
+                require(owner!=endpoint,"该入口回执已属于另一任务，先核单")
+            return profile
+
+    def bind_receipt(self,key,ident,**details):
+        with self.mutex:
+            profile=self.check_receipt(key,ident)
+            self.update(key,"queued",request_id=ident,endpoint=digest(profile),**details)
+
     def step(self,key):
         j=self.jobs[key]
         r=self.records[key]
         temp=None
+        require(r["phase"] in ("pending","queued"),"仅执行待办或已登记的在途订单")
         try:
             if "file" in j:
                 path=local(self.base,j["file"])
@@ -312,8 +347,8 @@ class Project:
                 nonce=uuid.uuid4().hex
                 self.update(key,"sending",nonce=nonce,slots=actual,endpoint=digest(p),payload_hash=digest(body))
                 ident=providers.submit(p,body,nonce)
-                self.update(key,"queued",request_id=ident)
-            require(r.get("endpoint",digest(p))==digest(p), "入口已变，先恢复原配置核单")
+                self.bind_receipt(key,ident)
+            p=self.check_receipt(key,r["request_id"])
             url=providers.poll(p,r["request_id"],j["kind"])
             if url:
                 temp=self.media/(uuid.uuid4().hex+".part")
@@ -324,6 +359,8 @@ class Project:
                     self.accept(key,path)
                 except Exception as exc:
                     self.update(key,"invalid",error=str(exc)[:300],rejected=path.name)
+        except providers.ContentDeclined as e:
+            self.update(key,"failed",error=str(e),content_review=e.review)
         except providers.Declined as e:
             self.update(key,"failed",error=str(e))
         except Exception as e:
@@ -343,9 +380,11 @@ class Project:
             r=self.records[key]
             if r["phase"]=="queued":
                 due.append(key)
-            if r["phase"]!="pending" or self.blocked(key):
+            if r["phase"]!="pending" or self.db.get("changed") or self.blocked(key):
                 continue
             j=self.jobs[key]
+            if "_capture" in j:
+                continue
             if "file" in j:
                 due.append(key)
             elif limit and self.profiles[j["route"]]["driver"]!="agent":
@@ -374,7 +413,7 @@ class Project:
         require(r["phase"]=="claimed" and r["nonce"]==ticket,"非当前宿主任务")
         require({k:sha(local(self.base,f)) for k,f in used.items()}==r["slots"],"实际输入与绑定不一致")
         path=local(self.base,file)
-        require(path not in self.inputs(key)[0].values() and sha(path) not in r["slots"].values(),
+        require(path not in self.inputs(key,receiving=True)[0].values() and sha(path) not in r["slots"].values(),
                 "不能用参考图代替生成结果")
         self.accept(key,path)
 
@@ -383,31 +422,64 @@ class Project:
         require(label(evidence) and r["phase"] in ("unknown","queued","claimed"),"需要在途记录及核查依据")
         if request_id:
             require(r["phase"]=="unknown" and not no_order,"已有订单不可替换")
-            providers.receipt(self.profiles[self.jobs[key]["route"]],request_id)
-            self.update(key,"queued",request_id=request_id,evidence=evidence)
+            self.bind_receipt(key,request_id,evidence=evidence)
         else:
             require(no_order is True,"须有未受理或终止依据")
             self.update(key,"failed",evidence=evidence)
 
     def review(self,items):
+        import handoffplan
         require(items and not self.db.get("changed"),"未提交复核项或输入已变")
         for k,v in items.items():
             r=self.records[k]
             require(r["phase"]=="review" and r["sha256"]==v["sha256"] and label(v["note"])
                     and type(v["accept"])==bool,k+" 请按实物版本提交观察")
-        for k,v in items.items():
-            self.update(k,"approved" if v["accept"] else "rejected",note=v["note"])
+            if v["accept"]:
+                require(not set(self.watch_wait.get(k,[]))-{k},k+" 先处理上游视觉复核")
+                if r.get("watch_hold"):
+                    require(v.get("resolve_watch")==r["watch_hold"]["id"] and
+                            r["watch_hold"]["sha256"]==v["sha256"],k+" 须逐项核实视觉复核并提交对应 resolve_watch")
+            handoffplan.review(self.jobs[k],v,k)
+            join=self.data.get("shotmap",{}).get("shared_frames",{}).get(k)
+            if join and v["accept"]:
+                source=join["source"]
+                require(self.records[source]["phase"]=="approved" or items.get(source,{}).get("accept") is True,
+                        k+" 共帧可并行拍，需先或同时复核前镜")
+        # Commit the review as one unit, retaining per-job history and watch evidence.
+        with self.mutex:
+            rows=self.records.copy()
+            events=[]
+            for k,v in items.items():
+                row=rows[k]=deepcopy(rows[k])
+                if v["accept"]:
+                    if self.jobs[k].get("_seams"):
+                        row["observed_states"]=deepcopy(v["observed_states"])
+                    if row.get("watch_hold"):
+                        row.setdefault("watch_history",[]).append(dict(hold=row.pop("watch_hold"),note=v["note"]))
+                phase="approved" if v["accept"] else "rejected"
+                row.pop("error",None)
+                row.update(phase=phase,note=v["note"])
+                events.append([int(time.time()),k,phase])
+            write(self.path,dict(self.db,records=rows,log=self.db["log"]+events))
+            self.records.update(rows)
+            self.db["log"].extend(events)
+        self.watch_wait=watch.held(self)
 
     def reset(self,key,reason):
         require(label(reason) and self.records[key]["phase"] not in ACTIVE,"未查清受理状态或缺原因")
         affected=self.invalidate([key])
         self.reconcile(False)
+        self.watch_wait=watch.held(self)
         self.save("repair "+reason,key)
         return sorted(affected)
 
     def analyze(self,key,**opts):
         r=self.records[key]
         path=local(self.base,r["path"])
+        if "style_check" in opts:
+            import styleproof
+            require(set(opts)=={"style_check"},"画风复核须单独调用")
+            return styleproof.inspect(self,key,self.media/uuid.uuid4().hex,opts["style_check"])
         if self.jobs[key]["kind"]=="music":
             length=opts["length"]
             hit=opts.get("hit")
@@ -415,15 +487,34 @@ class Project:
             return musicprobe.audition(path,length,hit,opts.get("shape","any"))
         require(self.jobs[key]["kind"]=="video","仅分析视频或配乐")
         folder=self.media/uuid.uuid4().hex
+        auto="auto_watch" in opts
+        confirm="confirm_watch" in opts
+        enforce=opts.pop("enforce_watch",confirm)
+        require(type(enforce) is bool,"enforce_watch 需布尔值")
+        if auto:
+            require(opts["auto_watch"] is True and set(opts)<={"auto_watch","handoff"},"自动找框只配合 handoff")
+            if "handoff" not in opts:
+                opts["handoff"]=watch.window(self,key)
+        if confirm:
+            require(set(opts)=={"confirm_watch"} and enforce,"请单独确认检查框，异常将暂停继承")
+            opts["handoff"],opts["guards"]=watch.bind(self,key,opts["confirm_watch"])
+        require(not enforce or (opts.get("guards") and r.get("phase") in ("review","approved")
+                and not self.db.get("changed")),"登记视觉复核需有效回片和检查项")
         require("guards" not in opts or "handoff" in opts,"状态比对需要 handoff")
-        if "handoff" in opts or "use_frame" in opts:
+        modes={"handoff","use_frame","use_frames"} & opts.keys()
+        if modes:
             import framepick
-            require(not ("handoff" in opts and "use_frame" in opts),"先抽帧，再按观察拟稿")
+            require(len(modes)==1,"先抽帧，再按观察拟稿")
+            if "use_frames" in opts:
+                return framepick.batch(self,key,path,opts["use_frames"])
             if "use_frame" in opts:
                 return framepick.propose(self,key,path,opts["use_frame"])
-            report=framepick.scan(path,folder,opts["handoff"],opts.get("regions"),opts.get("tracks"),opts.get("guards"),self)
+            report=framepick.scan(path,folder,opts["handoff"],opts.get("regions"),opts.get("tracks"),opts.get("guards"),self,key,auto)
             require(report["sha256"]==r["sha256"],"视频已变，重查版本")
-            return dict(folder=str(folder.relative_to(self.base)),index=str(folder/"frames.json"),**report)
+            relative=str(folder.relative_to(self.base))
+            if enforce and report.get("repair"):
+                report["watch_hold"]=watch.pause(self,key,report,relative)
+            return dict(folder=relative,index=str(folder/"frames.json"),**report)
         n=sourceview.scan(path,folder,opts.get("step",1.),0,None,opts.get("edges",[]))
         return dict(frames=n,index=str(folder/"index.json"))
 
@@ -435,7 +526,7 @@ class Project:
         actions=[]
         def duration(key):
             r=self.records[key]
-            require(r["phase"]=="approved",key+" 尚未复核")
+            require(r["phase"]=="approved" and key not in self.watch_wait,key+" 尚未复核")
             return r["duration"]
         for item in spec["clips"]:
             key=item["asset"]
@@ -470,7 +561,7 @@ class Project:
                 actions.append((item["at"],item["cue"]))
         spec.setdefault("story",[event for t,event in sorted(actions,key=lambda i:i[0])])
         plan=dict(self.source,edit=spec)
-        data,_,_=compile_plan(plan,self.profiles)
+        data,_,_=compile_plan(plan,self.profiles,records=self.records)
         roughcut.plan(timeline(data,self.records),self.base,True)
         return dict(edit=spec,revision=self.db["revision"])
 
@@ -481,6 +572,38 @@ class Project:
             conform.sources(table,self.base)
             conform.verify(notes,table)
 
+    def export_plan(self,folder,cur):
+        """Use only current local paths. A relocated v1 manifest may differ by one root."""
+        spec=timeline(self.data,self.records)
+        original=read(folder/"plan.json")
+        sources=list(tracks(spec))
+        inputs=[(i["asset"],self.records[i["asset"]]["sha256"]) for i in sources]
+        relative=[Path(i["file"]) for i in sources]
+        identity=digest([spec,inputs])
+        for item in sources:
+            item["file"]=str(local(self.base,item["file"]))
+        if original==spec:
+            return spec,False
+        message="渲染剪辑单与当前工程不符，先恢复本版剪辑单"
+        require(cur.get("media_id")==identity,message)
+        # Never stat, resolve or open an old path. Match only its lexical suffix.
+        roots=set()
+        try:
+            prior=list(tracks(original))
+            require(len(prior)==len(sources),message)
+            for saved,actual,suffix in zip(prior,sources,relative):
+                name=Path(saved["file"])
+                require(name.is_absolute() and ".." not in name.parts and suffix.parts and
+                        not suffix.anchor and ".." not in suffix.parts,message)
+                root=name.parents[len(suffix.parts)-1]
+                require(root/suffix==name,message)
+                roots.add(root)
+                saved["file"]=actual["file"]
+        except (KeyError,IndexError,TypeError,AttributeError):
+            raise ValueError(message) from None
+        require(len(roots)==1 and original==spec,message)
+        return spec,True
+
     def export(self,include_sources=False,include_stems=False):
         """Write a portable directory without tokens, state logs or host file names."""
         import csv
@@ -489,10 +612,7 @@ class Project:
         self.check_conformity(cur.get("critique",{}))
         folder=local(self.base,cur["path"]).parent
         # Only the current compiled edit determines what can be included.
-        spec=timeline(self.data,self.records)
-        for item in tracks(spec):
-            item["file"]=str(local(self.base,item["file"]))
-        require(read(folder/"plan.json")==spec,"渲染剪辑单与当前工程不符，先恢复本版剪辑单")
+        spec,relocated=self.export_plan(folder,cur)
         require(type(include_sources)==bool and type(include_stems)==bool,"需明确是否可交独立媒体")
         stems={}
         legacy=include_stems and "stems" not in cur
@@ -509,39 +629,43 @@ class Project:
                 stems[name]=sha(path)
                 require(legacy or stems[name]==cur["stems"].get(name),"分轨已变 "+name)
         out=local(self.base,"delivery-"+uuid.uuid4().hex[:12])
-        out.mkdir()
-        shutil.copyfile(folder/"review.mp4",out/"film.mp4")
-        for name in stems:
-            shutil.copyfile(folder/name,out/name)
-        files={}
-        if include_sources:
-            (out/"media").mkdir()
-        for item in tracks(spec):
-            path=Path(item["file"]).resolve()
-            record=self.records[item["asset"]]
-            require(path==local(self.base,record["path"]) and sha(path)==record["sha256"],"源文件已变")
-            if path not in files:
-                name=f"media/{len(files)+1:04d}"+path.suffix
-                files[path]=name
-                if include_sources:
-                    shutil.copyfile(path,out/name)
-            item["file"]=files[path]
-        write(out/"plan.json",spec)
-        rows=roughcut.plan(spec,out,include_sources)[0]
-        with (out/"timeline.csv").open("w",encoding="utf-8-sig",newline="") as f:
-            writer=csv.DictWriter(f,fieldnames=rows[0].keys())
-            writer.writeheader()
-            for item,row in zip(tracks(spec),rows):
-                row["file"]=item["file"]
-                writer.writerow(row)
-        inventory={p.relative_to(out).as_posix():sha(p) for p in out.rglob("*") if p.is_file()}
-        require(inventory["film.mp4"]==cur["sha256"],"导出副本与成片不符")
-        require(all(inventory[name]==value for name,value in stems.items()),"分轨副本与原件不符")
-        if include_sources:
+        destination=out
+        with publish_directory(destination) as out:
+            out.mkdir()
+            shutil.copyfile(folder/"review.mp4",out/"film.mp4")
+            for name in stems:
+                shutil.copyfile(folder/name,out/name)
+            files={}
+            if include_sources:
+                (out/"media").mkdir()
             for item in tracks(spec):
-                require(inventory[item["file"]]==self.records[item["asset"]]["sha256"],"素材副本与原件不符")
-        write(out/"checksums.json",inventory)
-        result=dict(directory=str(out),sources=include_sources,stems=include_stems,files=inventory)
+                path=Path(item["file"]).resolve()
+                record=self.records[item["asset"]]
+                require(path==local(self.base,record["path"]) and sha(path)==record["sha256"],"源文件已变")
+                if path not in files:
+                    name=f"media/{len(files)+1:04d}"+path.suffix
+                    files[path]=name
+                    if include_sources:
+                        shutil.copyfile(path,out/name)
+                item["file"]=files[path]
+            write(out/"plan.json",spec)
+            rows=roughcut.plan(spec,out,include_sources)[0]
+            with (out/"timeline.csv").open("w",encoding="utf-8-sig",newline="") as f:
+                writer=csv.DictWriter(f,fieldnames=rows[0].keys())
+                writer.writeheader()
+                for item,row in zip(tracks(spec),rows):
+                    row["file"]=item["file"]
+                    writer.writerow(row)
+            inventory={p.relative_to(out).as_posix():sha(p) for p in out.rglob("*") if p.is_file()}
+            require(inventory["film.mp4"]==cur["sha256"],"导出副本与成片不符")
+            require(all(inventory[name]==value for name,value in stems.items()),"分轨副本与原件不符")
+            if include_sources:
+                for item in tracks(spec):
+                    require(inventory[item["file"]]==self.records[item["asset"]]["sha256"],"素材副本与原件不符")
+            write(out/"checksums.json",inventory)
+        result=dict(directory=str(destination),sources=include_sources,stems=include_stems,files=inventory)
+        if relocated:
+            result["relocated"]=True
         if legacy:
             result["warning"]="旧工程仅核对了预期分轨名和时长，无渲染时摘要，须另听音。"
         return result
@@ -583,20 +707,21 @@ class Project:
             self.db["outputs"].append(deepcopy(prev))
             self.save("transcript")
             return prev
-        folder=self.media/uuid.uuid4().hex
-        roughcut.render(spec,*plan,folder)
-        movie=folder/"review.mp4"
-        audit=cutreview.inspect(spec,self.base,movie,folder/"review",heard)
-        out=dict(path=str(movie.relative_to(self.base)),sha256=sha(movie),signature=fingerprint,
-                 media_id=media_id,transcript_checked=heard is not None,
-                 phase="differences" if audit["differences"] else "review",duration=audit["duration"],
-                 frames=audit["frames"],transcript=audit["dialogue"],differences=audit["differences"])
-        if "signals" in audit:
-            from recheck import summary as signal_summary
-            out["signal_review"]=signal_summary(audit["signals"])
-        names=["native.wav"]+[f"{i:03d}-{r['track']}.wav" for i,r in enumerate(plan[0])
-                              if r["track"]!="picture"]
-        out["stems"]={} if spec.get("video_only") else {name:sha(folder/name) for name in names}
+        destination=self.media/uuid.uuid4().hex
+        with publish_directory(destination) as folder:
+            roughcut.render(spec,*plan,folder)
+            movie=folder/"review.mp4"
+            audit=cutreview.inspect(spec,self.base,movie,folder/"review",heard)
+            out=dict(path=str((destination/movie.name).relative_to(self.base)),sha256=sha(movie),signature=fingerprint,
+                     media_id=media_id,transcript_checked=heard is not None,
+                     phase="differences" if audit["differences"] else "review",duration=audit["duration"],
+                     frames=audit["frames"],transcript=audit["dialogue"],differences=audit["differences"])
+            if "signals" in audit:
+                from recheck import summary as signal_summary
+                out["signal_review"]=signal_summary(audit["signals"])
+            names=["native.wav"]+[f"{i:03d}-{r['track']}.wav" for i,r in enumerate(plan[0])
+                                  if r["track"]!="picture"]
+            out["stems"]={} if spec.get("video_only") else {name:sha(folder/name) for name in names}
         self.db["outputs"].append(deepcopy(out))
         self.db["current"]=out
         self.save("render")
@@ -655,6 +780,8 @@ def execute(action,base=None,**args):
         pr=Project(base,args["plan"] if action in ("create","revise") else None)
         if action in ("create","revise","status"):
             return pr.status()
+        if action in ("render","finish","export"):
+            require(not watch.output_affected(pr),"成片涉及未解决的视觉复核")
         if "inspection" in pr.data:
             import inspection
             if action=="claim" or (action=="run" and args.get("submit",0)>0):

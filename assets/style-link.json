@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "brief": "巡灯员经过连廊，进入镜面幻境。三条独立的六秒画风排演，交接位置按回片核对。",
+  "adapters": {
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "mode": "text",
+      "max_seconds": 8,
+      "model": "offline",
+      "native": false,
+      "prompt_format": "plain"
+    }
+  },
+  "design": {
+    "面貌": "平眉、短下颌，左眉尾一道浅缺，肩宽约两头",
+    "画法": "颧面分成赭红和灰蓝两块，暗部保留断笔",
+    "灯": "右手铜灯有一枚三角缺口"
+  },
+  "jobs": {
+    "walk": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0,
+        0
+      ],
+      "native": false,
+      "beats": [
+        {
+          "action": 4.8,
+          "hold": 1.2
+        }
+      ],
+      "prompt": "【逐镜演绎】\n镜1｜0–6秒 巡灯员，{{design:面貌}}。{{design:灯}}。{{design:画法}}。半身侧跟，月光从左侧廊窗照入。她向画面右侧快走，三角缺口掠过窗影，脚步停在第二根柱旁。"
+    },
+    "turn": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0,
+        0
+      ],
+      "native": false,
+      "beats": [
+        {
+          "action": 4.8,
+          "hold": 1.2
+        }
+      ],
+      "prompt": "【逐镜演绎】\n镜1｜0–6秒 巡灯员，{{design:面貌}}。{{design:灯}}。{{design:画法}}。从第二根柱旁起，窗光仍在左侧。她朝镜面急转头，颊侧笔触跟着骨面转，光影越过笔触。她举灯靠近镜面，灯沿亮成一条弧。"
+    },
+    "mirror": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 6,
+      "handles": [
+        0,
+        0
+      ],
+      "native": false,
+      "beats": [
+        {
+          "action": 4.8,
+          "hold": 1.2
+        }
+      ],
+      "prompt": "【逐镜演绎】\n镜1｜0–6秒 巡灯员，{{design:面貌}}。{{design:灯}}。近景从弧形亮边接起。亮弧扫过脸，镜内笔触化开，颊面变为连续柔光，眼内映出双层窗影，发束外缘可见单丝。她微仰头，眼内窗影先滑动，亮面缓慢越过鼻梁。身后镜框仍是赭色断笔。"
+    }
+  },
+  "treatment": {
+    "walk": {
+      "media": "双城之战画风",
+      "locks": {
+        "脸与肩": "{{design:面貌}}",
+        "灯": "{{design:灯}}",
+        "绘制": "{{design:画法}}"
+      }
+    },
+    "turn": {
+      "media": "手绘3D",
+      "style_link": {
+        "from": "walk"
+      }
+    },
+    "mirror": {
+      "media": "珠光写实3D",
+      "locks": {
+        "三维": "颊面变为连续柔光，眼内映出双层窗影，发束外缘可见单丝"
+      },
+      "style_link": {
+        "from": "turn",
+        "keep": [
+          "脸与肩",
+          "灯"
+        ],
+        "shift": {
+          "why": "跨进镜面幻境，保留脸型和持灯方向",
+          "cue": "亮弧扫过脸，镜内笔触化开"
+        }
+      }
+    }
+  }
+}

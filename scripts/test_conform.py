@@ -162,6 +162,32 @@ class Export(unittest.TestCase):
     def export(self):
         return director.execute("export",self.home,include_stems=True)
 
+    def relocate(self,wrong_name=False):
+        db=director.read(self.home/"director.json")
+        spec=director.timeline(self.p,db["records"])
+        inputs=[(i["asset"],db["records"][i["asset"]]["sha256"]) for i in director.tracks(spec)]
+        db["current"]["media_id"]=director.digest([spec,inputs])
+        director.write(self.home/"director.json",db)
+        spec["clips"][0]["file"]=str(self.home.parent/"absent"/("other.mp4" if wrong_name else "take.mp4"))
+        director.write(self.out/"plan.json",spec)
+
+    def test_relocated_project_without_old_root(self):
+        self.relocate()
+        before=(self.out/"plan.json").read_bytes()
+        self.assertTrue(self.export()["relocated"])
+        self.assertEqual(before,(self.out/"plan.json").read_bytes())
+
+    def test_relocation_cannot_change_filename(self):
+        self.relocate(True)
+        self.assertRaisesRegex(ValueError,"渲染剪辑单",self.export)
+
+    def test_relocation_requires_matching_media_identity(self):
+        self.relocate()
+        d=director.read(self.home/"director.json")
+        d["current"]["media_id"]="other"
+        director.write(self.home/"director.json",d)
+        self.assertRaisesRegex(ValueError,"渲染剪辑单",self.export)
+
     def test_no_stray_audio(self):
         (self.out/"private.wav").write_bytes(b"not for export")
         files=self.export()["files"]

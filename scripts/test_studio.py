@@ -5,7 +5,6 @@ from copy import deepcopy
 from pathlib import Path
 import director, impact, inspection, series, studio, master, breakdown_tool
 from novel_index import build_index
-import json
 
 def sample(name):
     return impact.load(Path(__file__).resolve().parents[1]/"assets"/(name+".json"))

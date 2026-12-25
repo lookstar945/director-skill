@@ -7,6 +7,8 @@
 多段叙事或高风险调度用 [关键拍编排与实片检查](directing-checks.md)。顶层 direction 在编译和剪辑复核时生效，样例见 [关键拍](../assets/direction.json)。用 split_before 标明必须在此拍前换条的边界。编排前用 [对白缺项扫描](../scripts/beatgaps.py) 检查现场句是否只有文字却没登记说话人。检查结果留在导演侧。
 
 
+有变化继承时先看[并行与实帧](parallel-handoff.md)。状态中的 capture 表示等待观察和拟稿，check_seams 表示按实物核对共帧两端。
+
 多集、全文、定时合生、审片和改稿预检按[跨阶段工具](studio.md)。shotmap、inspection 仅归导演侧，旧计划可省略。MCP inspect_storyboard(plan) 和 preview_revision(name,plan) 均只读。
 
 ## 工程与预检的边界
@@ -21,13 +23,18 @@
 
 升级后首次使用或怀疑版本不一致时，对照 MCP 的 studio_capabilities 与技能根目录下 python scripts/director.py doctor 的 engine_id。启动时 engine_id 标识已载入的脚本，installed_engine_id 标识当前磁盘脚本。新版 MCP 在每次操作前核对，发现变化后仅保留版本查询。两端版本一致且 restart_required 为 false 时使用 MCP。缺值、不同、要求重连或工具未注册时，按下表用本机 CLI 操作同一工程，直到新连接核对一致。不要删除新字段迁就旧进程，也无需重复提交。Python 3.10+，实物操作需 FFmpeg 与 ffprobe。两种方式共用 director.json 和 .cine/。MCP 以 CINE_HOME 下的单层名称为工程，默认主目录下 CineProjects。CLI 传同一工程的绝对路径。只在授权工程内操作，输入先放工程 inputs/，不能把凭据、私链、无关个人文件写进工程。不要让用户手填工程或逐步确认。只写方案时无需实物或建工程。
 
-改稿预检的 review_reasons 列出影响成片复核的设定变化。保存后若只有这些要求变化，保留原片，撤下旧审片结论及复看备注，按新要求重审。已发现的对白差异继续保留。更换实听记录后也重新核对。若改动影响实际任务、依赖或剪辑，按失效范围处理。提交数量用非负整数，布尔值不能代替订单数。导出是否包含素材及分轨用明确的布尔值，默认均关闭。
+改稿预检的 review_reasons 列出影响成片复核的设定变化。保存后若只有这些要求变化，保留原片，撤下旧审片结论及复看备注，按新要求重审。已发现的对白差异继续保留。更换实听记录后也重新核对。若改动影响实际任务、依赖或剪辑，按失效范围处理。提交数量用非负整数，布尔值不能代替订单数。导出是否包含素材及分轨用明确的布尔值，默认均关闭。整体搬移过的工程，若成片的 media_id 与当前剪辑及源文件摘要一致、原剪辑单只差同一个根目录，导出会从当前工程重联并返回 relocated=true。旧路径仅对照文字，原始记录不改动。缺少依据或剪辑内容已变时仍需核查。
+
+工程与入口配置遇到重复 JSON 键时拒绝读取，请对照原始记录确认唯一值。预检与执行按同一规则继承默认视图。新工程道具默认单图，未注明默认值的旧工程沿用三视图。只读预检不回写。验收报告按当前计划重算。
+
+旧回执缺少入口摘要时，先用原任务签名核对入口。同一入口的订单号不可绑定给两项有效任务。出现 unknown 或冲突时先查原服务，核单后用 resolve 恢复，只有确实未受理或已终止才传 no_order。回片在验收前丢失也会触发 changed，先检查 history 和原始文件，再决定是否按当前版次 revise。保留在途单据，勿在新入口重复下单。
 
 命令格式为 `python scripts/director.py 动作 工程目录 --input 参数.json`。doctor、plan、allocate 省略目录，无参数省略 --input，标准输入用 --input -。参数 JSON 对象对应工具入参，CLI 不写 name。检查样例可在本目录上一级运行 `python -c "import json,sys; print(json.dumps(dict(plan=json.load(open('assets/production.json',encoding='utf-8')))))" | python scripts/director.py plan --input -`。样例含计划输入路径，不附实拍媒体。示例能力只为说明写法，实际换成已查明的入口。
 
 | MCP | CLI | 参数和用法 |
 |---|---|---|
 |studio_capabilities|doctor|读取入口与依赖。configured 仅表示发现凭据配置。|
+|style_guide|treatment.py --style|传 text 查询画风，星号列索引。仅查询，不写入工程。|
 |allocate_performance|allocate|beats、cap、handles、single 见下。只规划。|
 |check_production|plan|{"plan":完整对象}。核对每个实际请求和裁剪范围。|
 |save_production|create / revise|{"plan":完整对象}，更新另带 revision 当前整数。保存不提交。|
@@ -35,8 +42,8 @@
 |advance_production|run|{"workers":2,"submit":0,"wait":0}。默认只取本地和查已有订单。submit 是本次获准新提交的最多单数。wait 是轮询等待秒数，网络耗时另计。|
 |claim_host_job|claim|{"key":"young"} 取宿主任务和真实输入，凭 ticket 调宿主生图、音视频工具，领取本身不生成。|
 |return_host_job|attach|{"key":"young","ticket":"领取值","file":"inputs/童年.png","used":{"@图片1":"inputs/成年.png"}}，按真实传入路径填写。无附件用空对象。|
-|inspect_media|analyze|key 加 options，视频用 {"edges":[1,3],"step":0.5}，音乐用 {"length":8,"hit":4,"shape":"rise"}。CLI 将 options 内字段移到与 key 同级。|
-|review_media|review|{"items":{"young":{"sha256":"状态所列摘要","accept":true,"note":"实际看见的特征与依据"}}}。可批量。|
+|inspect_media|analyze|key 加 options，视频用 {"edges":[1,3],"step":0.5}，音乐用 {"length":8,"hit":4,"shape":"rise"}。画风复核单独传 style_check，可用 against 指定已验收的参考。CLI 将 options 内字段移到与 key 同级。|
+|review_media|review|{"items":{"young":{"sha256":"状态所列摘要","accept":true,"note":"实际看见的特征与依据"}}}。整批验证后一次保存，任一项失败整批不生效。|
 |reconcile_order|resolve|key、evidence 与找回的 request_id，或确已终止/未受理的 no_order=true。|
 |repair_branch|reset|key、reason。归档该版本与下游，保留其他合格片段。需改提示词用 revise，勿重复 reset。|
 |assemble_timeline|assemble|传 edit，通过已验收素材实长和 sync 计算采用区、入点、总长。检查结果后用 revise 写回。|
@@ -48,14 +55,14 @@
 
 1. 从当前委托、已锁定的剧本与可用媒体生成工程。分清交付范围。复工先读 read。版次冲突时以新工程为准合并，勿覆盖。先做表演规划、艺术选择和分镜，按 assets/production.json 的结构填本片内容。可以先建只有 jobs 的分阶段工程，先取正式音频与母图，接着在同轮补下游和 edit。只做已有片段剪辑，跳过所有生成节点。没有真正的生片工具时不要创建假回执或伪造实拍文件。
 2. 调 plan 后直接 create。先 run 取本地媒体。对 ready=agent 领取并真正调用宿主，回填文件及实际使用的附件。能调宿主但没有 MCP 时仍可 claim/attach。对 ready=fal 或 queue 在用户授权范围内 run。逐批扣减预算，按计划顺序选择已就绪任务，不把上限当指标。一个工程同时只做一个写操作。并行由 workers 负责。没有新单授权也能继续轮询、下载和处理现有素材。
-3. 每次读状态。queued 只查单，网络恢复后再 run。unknown 查服务订单，未核实禁止重提。claimed 中断读回 nonce 即 ticket，先查宿主是否已有结果。failed、invalid、rejected 按证据修正或 reset。changed 说明已核实文件变化，查看变更后用 revise 重新登记。并行推进其他可做分支，不因一项等待而结束。
+3. 每次读状态。queued 只查单，网络恢复后再 run。unknown 查服务订单，未核实禁止重提。claimed 中断读回 nonce 即 ticket，先查宿主是否已有结果。failed 含 content_review 时先按[内容审核与改拍](content-review.md)核查，改稿用 revise。其余 failed、invalid、rejected 按证据修正或 reset。changed 说明已核实文件变化，查看变更后用 revise 重新登记。并行推进其他可做分支，不因一项等待而结束。
 4. review 由 Agent 看真实图、实片、听声音后填，不要求用户例行点选。复核四视图、同脸、衣着、手部、光轴、原句、发声归属、余韵、图字可读性等。analyze 可辅助选切点和乐段。不能凭校验和或时长判定艺术合格。通过后继续 run 或 claim，直到交付所需全部完成。未完成时交代真实阻塞。
 5. 按实际时码 revise 的 edit，不能把估时当实测。render 返回工程相对路径，同目录保留 plan.json、timeline.csv、分轨 WAV 和 review/index.json。原片未变时调整剪点或音轨不重新生成。核对实片与接点图，有问题只改相应环节。finish 后交付可播放文件、需要的轨道和去掉私有路径的制作数据。不得把工程状态或缓存当成片发给用户。
 
 ## 工程字段
 
 - version 固定为 1。brief 记用户原句、目标、人物关系、事实和授权边界，look 只写视觉可见特征。不要把整份 brief 发给模型。jobs 为稳定键到媒体项的映射，deliver 列另交的任务。每个任务 kind 为 image、video、voice 或 music。file 为现成相对路径，有 file 不写 route、prompt 或 parent。新任务设 route、prompt 及需要的 options。wait_for 数组是前置条件，不发送到模型。refs 从 @图片1、@音频1、@视频1 各自连续计数。复用同一输入。不要在任务里存密钥。
-- 图像 role 为 character、prop、scene、frame 或 other。前三类需 subject，同主体不同长期状态用 stage。新图 reason 为 identity、structure、scale、composition、pose、required、continuity、requested 或 geography。不可为了通过检查随意填理由。普通雨湿等 temporary=true 不立项。派生图 parent 指向同一主体已确认母图，自动绑定第一张。新工程道具默认单视角。多面结构需同时对照才给该任务写 prop_views="three"。旧工程缺 prop_default 时保留旧三视图签名，新加道具可显式写 prop_views="single"。角色全设和场景总览才用默认构图。局部、特殊视角或已有完整构图词用 custom_layout=true，并在 prompt 写明所需构图，不能与 prop_views 并用。首尾必须使用场面 frame。不要拿设定图当实景帧。
+- 图像 role 为 character、prop、scene、frame 或 other。前三类需 subject，同主体不同长期状态用 stage。新图 reason 为 identity、structure、scale、composition、pose、required、continuity、requested 或 geography。不可为了通过检查随意填理由。普通雨湿等 temporary=true 不立项。派生图 parent 指向同一主体已确认母图，自动绑定第一张。新工程道具默认单视角。多面结构需同时对照才给该任务写 prop_views="three"。旧工程缺 prop_default 时保留旧三视图签名，新加道具可显式写 prop_views="single"。独立角色图默认按单幅正文提交。真正接到新视频参考链的角色图默认四视图。角色任务可显式写 character_views 为 single 或 four，后者限视频定妆或用户明确要求。与 custom_layout=true 互斥。旧订单仅在内容与原始记录完全匹配时保留原版式。局部、特殊视角或已有完整构图词用 custom_layout=true，并在 prompt 写明所需构图，不能与 prop_views 并用。首尾必须使用场面 frame。不要拿设定图当实景帧。
 - 视频 seconds 为真实可用档，native 指是否生成现场声。cast 把人物名映射到本段传入的阶段图。纯文本模式用文字稳定特征。正文用规范中文栏目，{{look}} 可插入光色材质。每个现场句在 beats 中给 line、speaker 和 speech，在整体设定或首次发声前写一次 {{voice:阶段键}}，同段同阶段后句只写表演变化。voices 的键按实际发声年龄，可用 actor 指向画面姓名，tone 描述可听声线，options 可放独立朗读的实际音色参数。独立后配的独白、旁白和补录用 voice 任务，track 分别为 inner、narration、adr，音色参考用 reference。prompt 只放朗读原句，delivery 单列语气、气息、停连和重音。按本镜实际显示的心理化身发声可作现场对白。明确指定且入口支持的原生画外独白或旁白按原生发声登记 line、speaker、speech，标 mouth 为画外，不另建重复音轨。若同时写入表演拍和 direction，口型声明须一致。
 - beats 按不可打断的表演单元排。action、speech、pause、reaction、read、hold 分别给动作、发声、停连、反应、读清、余韵的净秒数，parallel 仅扣可同时发生的说话与动作。独立轨可用 voice 指向正式音轨，speech 加 pause 要容纳实长。反应与阅读同步时只计一次。完全连续时给 continuous 衔接依据。lock_next 禁止在该单元后拆开，末拍不可绑定下一拍，两种切口标记都用布尔值。handles 为额外头尾剪余。allocate 的 cap 给 durations 数组或 max_seconds 及可选 min_seconds。single=true 禁拆。返回 start 含、stop 不含，按组为每次请求写独立正文。每组 beats 仅填本段，源钟从头部剪余开始。组合动作很慢时增长净表演，绝不靠挤压反应完成。默认保护完整单元，只有实际可裁部分才标 trimmable。
 - edit 沿用 rough-cut.md 与 creative-edit.md 的字段，视频、人声、配乐项以 asset 引用任务键，file 和 verified 由引擎填。须有 story 和对应 events 或 cue。记录每条 lane 的 enter_state、leave_state、必要 gap，因果用 after。可重复使用同一长源的不重叠区间。保护台词及动作，叠化用手柄。独立声先按完整实长排，保留跨段窗口。先选可用现成音乐，按实际需求搜曲、核对版本与使用范围、取得可用音源再以 file 登记，选段可重复引用。AI 生成限定明确要求，music_mode 选 ai 或 mixed，score 标 origin、rights、cleared。自动分析不授予音乐使用权限。

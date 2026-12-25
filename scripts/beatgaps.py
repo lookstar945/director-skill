@@ -1,4 +1,5 @@
 """Read-only risk scan for legacy director plans. No model calls or project registration."""
+import project_io
 import argparse
 from collections import Counter
 import json
@@ -58,7 +59,7 @@ if __name__=="__main__":
     p.add_argument("file",type=Path)
     p.add_argument("--source",action="store_true",help="核对顶层 script 中带引号的原文")
     args=p.parse_args()
-    doc=json.loads(args.file.read_text(encoding="utf-8-sig"))
+    doc=project_io.read(args.file)
     data=doc.get("plan",doc)
     if args.source and not data.get("script"):
         p.error("未提供原稿 script，无法比对原句")

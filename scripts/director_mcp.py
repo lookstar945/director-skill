@@ -38,6 +38,13 @@ def current_tool(fn):
 
 
 @current_tool
+def style_guide(text:str) -> dict[str,Any]:
+    """Offline style lookup. Use a style name, brief or * for the index. Separate candidate scopes before writing prompts."""
+    import stylebook
+    return stylebook.query(text)
+
+
+@current_tool
 def allocate_performance(beats:list[dict], cap:dict, handles:list[float], single:bool=False) -> list[dict]:
     """Partition staged beats at legal boundaries. cap has durations or max_seconds. No generation."""
     return execute("allocate",beats=beats,cap=cap,handles=handles,single=single)
@@ -81,13 +88,13 @@ def return_host_job(name:str,key:str,ticket:str,file:str,used:dict[str,str]) -> 
 
 @current_tool
 def review_media(name:str,items:dict) -> dict[str,Any]:
-    """Record observed sha256, accept boolean and note by job key after viewing or listening."""
+    """Record observed sha256, accept boolean and note by job key after viewing or listening. For a watch_hold, investigate every issue first. Include resolve_watch equal to its current id to accept a verified false alarm. For shared_frames include observed_states by start/end for accepted clips, checked against check_seams."""
     return execute("review",project(name),items=items)
 
 
 @current_tool
 def inspect_media(name:str,key:str,options:dict) -> dict[str,Any]:
-    """Video: edges/step, or handoff [src_in,src_out] with optional regions {label:[x,y,w,h]} or tracks {name:{box:[x,y,w,h],anchors:[{n,box,why}]}}. Optional guards {label:{box or track,start,old:{n or job,box},new:{n or job,box}}} compare two reviewed states from source seconds start to end. After review, use_frame {folder,file,target,slot,observed,states} drafts a pending frame slot update. For a missing stage replace slot with derive {parent,route,keep,change}. Music: length, optional hit and shape."""
+    """Image/video: style_check:{src?,at?,against?,ref_src?,ref_at?} samples style across actual source seconds with an optional approved comparison job, read only. Video: auto_watch:true (optional handoff) proposes local boxes with planned changes for review only. After visual confirmation, confirm_watch:{folder,bind:{state:"R1"}} rescans and PAUSES the source and downstream use on anomalies. For custom guards enforce_watch:true also pauses on anomalies. Otherwise use edges/step, or handoff [src_in,src_out] with optional regions {label:[x,y,w,h]} or tracks {name:{box:[x,y,w,h],anchors:[{n,box,why}]}}. Optional guards {label:{box or track,start,old:{n or job,box},new:{n or job,box}}} compare two reviewed states from source seconds start to end. Use the exact continuity key as label or set guard.state. Failures include repair findings, preview stills when possible and hypothetical branch impact. Previews cannot be adopted. After review, use_frame {folder,file,target,slot,observed,states} drafts a pending frame slot update. For a missing stage replace slot with derive {parent,route,keep,change}. For another view use a planned frame target and include view,landmarks in derive. use_frames accepts a list of use_frame requests for the same source, returning one draft without submission. For shotmap.capture, use_frames can instead be {folder,file,observed,states,targets?} with observed states and optional subset of targets. Music: length, optional hit and shape."""
     return execute("analyze",project(name),key=key,**options)
 
 
@@ -136,7 +143,7 @@ def preview_revision(name:str,plan:dict) -> dict[str,Any]:
 
 @current_tool
 def inspect_storyboard(plan:dict) -> dict[str,Any]:
-    """Read-only workflow focus, job dependencies, shot coverage and issue disposition. Optional shortform and design-to-edit evidence. No media approval."""
+    """Read-only workflow focus, job dependencies, shot coverage and issue disposition. Includes selected set pieces (review.moments), planned evidence windows, handoff layers, required state versions, active slots and reuse opportunities when tracked. No media approval."""
     from studio import snapshot
     return snapshot(plan)
 

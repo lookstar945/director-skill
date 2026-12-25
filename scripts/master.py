@@ -1,4 +1,5 @@
 """Optional local finishing pass for an inspected SDR MP4. Writes to a new folder only."""
+import project_io
 import json, os, math, subprocess, argparse
 from pathlib import Path
 from roughcut import span, number, require
@@ -93,7 +94,7 @@ if __name__=="__main__":
     for k in ("movie","settings","out"):
         p.add_argument(k,type=Path)
     a=p.parse_args()
-    r=master(a.movie,json.loads(a.settings.read_text(encoding="utf-8-sig")),a.out)
+    r=master(a.movie,project_io.read(a.settings),a.out)
     print(json.dumps(r,ensure_ascii=False))
     if r["issues"]:
         raise SystemExit(1)

@@ -1,7 +1,7 @@
 """Local metric blocking sketch. Level cameras, vertical boxes and point-to-point tests."""
+import project_io
 import argparse
 from html import escape
-import json
 from math import dist, hypot, isfinite, radians, tan
 from pathlib import Path
 
@@ -118,7 +118,7 @@ if __name__=="__main__":
     p.add_argument("--out",required=True,type=Path)
     args=p.parse_args()
     try:
-        html=render(json.loads(args.plan.read_text(encoding="utf-8-sig")))
+        html=render(project_io.read(args.plan))
         if args.out.suffix.lower()!=".html":
             raise ValueError("请给新的 html 文件名")
         args.out.parent.mkdir(parents=True,exist_ok=True)

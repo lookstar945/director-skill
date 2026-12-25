@@ -1,4 +1,5 @@
 """Public chart metadata only. No authentication, media, previews or project uploads."""
+import project_io
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -165,6 +166,6 @@ if __name__=="__main__":
     parser.add_argument("--add",type=Path,action="append",default=[])
     args=parser.parse_args()
     def load(p):
-        return json.loads(p.read_text(encoding="utf-8-sig"))
+        return project_io.read(p)
     result=refresh(args.sources,load(args.previous) if args.previous else None,[load(p) for p in args.add])
     print(json.dumps(result,ensure_ascii=False,indent=2))

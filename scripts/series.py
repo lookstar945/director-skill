@@ -1,10 +1,11 @@
 """Read-only chapter coverage, episode carry and payoff checks."""
+import project_io
 from pathlib import Path
 import json, argparse, hashlib
 from novel_index import verify_index
 
 def read(p):
-    return json.loads(Path(p).read_text(encoding="utf-8-sig"))
+    return project_io.read(Path(p))
 
 def check(ok,msg):
     if not ok:

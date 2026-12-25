@@ -1,5 +1,5 @@
 """Validate declared character transitions in story order, independently per thread."""
-import json
+import project_io
 import sys
 from pathlib import Path
 
@@ -61,7 +61,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("python continuitycheck.py 场记.json")
     try:
-        result = check(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig")))
+        result = check(project_io.read(Path(sys.argv[1])))
     except (OSError, ValueError) as exc:
         sys.exit(str(exc))
     print(f"已核对 {len(result)} 条申报状态，仍需核对原稿与实片")

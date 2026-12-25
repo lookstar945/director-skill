@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate a timed edit with optional transitions, split cuts and music and optionally render a local review copy."""
+import project_io
 import argparse
 import csv
 import json
@@ -367,7 +368,7 @@ def main():
     p.add_argument("plan", type=Path)
     p.add_argument("--render", type=Path, metavar="NEW_DIRECTORY")
     args = p.parse_args()
-    spec = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+    spec = project_io.read(args.plan)
     require(isinstance(spec, dict), "计划须为 JSON 对象")
     result = plan(spec, args.plan.resolve().parent, bool(args.render))
     if args.render:

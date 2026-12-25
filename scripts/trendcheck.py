@@ -1,7 +1,7 @@
 """Offline expiry and provenance check for optional director-side trend notes. No live popularity inference."""
+import project_io
 import argparse
 from datetime import date
-import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -62,7 +62,7 @@ def main():
     p.add_argument("--as-of",type=date.fromisoformat,default=date.today())
     a=p.parse_args()
     try:
-        raw=json.loads(a.file.read_text(encoding="utf-8-sig"))
+        raw=project_io.read(a.file)
         notes=raw.get("plan",raw).get("trend_notes",[]) if isinstance(raw,dict) else raw
         if not isinstance(notes,list) or not notes:
             raise ValueError("需要记录数组或含 trend_notes 的计划")

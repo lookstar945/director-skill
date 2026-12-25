@@ -19,6 +19,11 @@ def review_beat(data, b, job, beat, lanes):
         body=job["prompt"].split("【逐镜演绎】")[-1].split("【全局约束】")[0]
         lo,hi=limits(body,b)
         require(b["proof"] in body[lo:hi], key+" 证据落错镜次")
+        timing=promptcheck.RANGE.match(body[lo:hi])
+        if timing:
+            start,end=job["spans"][b["beat"]-1]
+            require(max(start,float(timing[1]))<min(end,float(timing[2]))-1e-7,
+                    key+" 指定镜次与表演拍时间不重叠")
     if lanes or "lane" in b:
         lane = b.get("lane")
         require(label(lane) and lane in lanes, key+" 缺有效分线")

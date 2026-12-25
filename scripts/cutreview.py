@@ -11,8 +11,7 @@ from roughcut import plan, probe, require, run, span, number
 from musicprobe import measure, db, STEP
 
 
-def read(path):
-    return json.loads(path.read_text(encoding='utf-8-sig'))
+from project_io import read
 
 
 def compare(expected, heard, total):

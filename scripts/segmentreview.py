@@ -12,8 +12,7 @@ from production_plan import allocate, fit, delivery_text
 from roughcut import number
 
 
-def load(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+from project_io import read as load
 
 
 def delivery(text, job, syntax):

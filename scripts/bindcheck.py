@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare planned references with independently recorded slots. Never submit a job."""
+import project_io
 from argparse import ArgumentParser, Namespace
 import json
 from pathlib import Path
@@ -97,7 +98,7 @@ if __name__ == "__main__":
     parser.add_argument("record", type=Path)
     args = parser.parse_args()
     try:
-        data = json.loads(args.record.read_text(encoding="utf-8-sig"))
+        data = project_io.read(args.record)
         print(json.dumps(verify(data, args.record.resolve().parent), ensure_ascii=False))
     except (ValueError, TypeError, AttributeError, KeyError, OSError) as exc:
         sys.exit(f"绑定核对未通过，{exc}")

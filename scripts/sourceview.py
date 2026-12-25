@@ -8,11 +8,17 @@ import re
 import subprocess
 import sys
 
+from project_io import publish_directory
 from roughcut import require,probe,number
 from musicprobe import measure,db,STEP
 
 
 def scan(path,folder,step,start,until,edges):
+    with publish_directory(folder) as output:
+        return _index(path,output,step,start,until,edges)
+
+
+def _index(path,folder,step,start,until,edges):
     duration,audio=probe(path,'video')
     stop=duration if until is None else number(until)
     require(0<=number(start)<stop<=duration+.001 and number(step)>0,'选取的源范围或采样间距无效')

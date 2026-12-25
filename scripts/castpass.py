@@ -1,4 +1,5 @@
 """Local cast rehearsal and take comparison. Observations are human annotations."""
+import project_io
 import argparse
 import base64
 from collections import Counter
@@ -180,10 +181,10 @@ def main():
     try:
         src=None
         if args.plan:
-            src=sources(json.loads(args.plan.read_text(encoding="utf-8-sig")))
+            src=sources(project_io.read(args.plan))
         if args.board:
             src=board(args.board.read_text(encoding="utf-8-sig"))
-        spec=json.loads(args.record.read_text(encoding="utf-8-sig"))
+        spec=project_io.read(args.record)
         notes=review(spec,src)
         require(not args.embed or args.out,"嵌入媒体需 --out")
         if args.out:

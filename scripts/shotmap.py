@@ -1,6 +1,6 @@
 """Optional project-wide source and production checks. Never a provider payload."""
 import promptcheck
-from roughcut import require, label, span
+from roughcut import require, label
 
 def resolve(data):
     """Reuse direction facts without copying them into a second persistent record."""
@@ -78,7 +78,9 @@ def scene_handoff(data,bodies=None,profiles=None):
             seen.add(job)
             prior=changed.get((lane,scene))
             if prior and bodies is None:
-                current["wait_for"]=sorted(set(current.get("wait_for",[]))|{prior})
+                import handoffplan
+                handoffplan.record(data,prior,job,key,before,stages[before].get("refs",[]),
+                                   job in visible_jobs,"scene")
             slots=current.get("refs",{})
             mode=profiles[current["route"]]["mode"] if profiles is not None else current["mode"]
             refs={v for k,v in slots.items() if not (mode=="ends" and k=="@图片2")}

@@ -54,6 +54,173 @@ def lift(p,title):
                     title+" 共同上升路径受阻 "+str(i+1))
 
 
+def weapons(title, spec, points):
+    """Optional, local to one motion timeline. Check declared grips and source events."""
+    require(isinstance(spec, dict) and spec and spec.keys() <= {"grips","shots"},
+            title+" 兵器排演字段错误")
+    grips, shots = spec.get("grips", {}), spec.get("shots", {})
+    require(isinstance(grips, dict) and isinstance(shots, dict) and (grips or shots),
+            title+" 缺握持或发射目标")
+    hands, final, events = {}, {}, {}
+    def owners(names):
+        require(isinstance(names,list) and all(label(x) and x.strip()==x for x in names)
+                and len(set(names))==len(names),title+" 握持者需逐手唯一")
+        return set(names)
+    def exclusive():
+        occupied=set()
+        for group in hands.values():
+            require(occupied.isdisjoint(group),title+" 同一只手重复占用")
+            occupied.update(group)
+    for prop, pair in grips.items():
+        require(label(prop) and isinstance(pair,list) and len(pair)==2,title+" 缺握持初末态")
+        hands[prop],final[prop]=map(owners,pair)
+    exclusive()
+    for tag,result in shots.items():
+        require(label(tag) and result in ("hit","miss","unseen"),title+" 发射结果无效")
+        events[tag]={}
+    used = set()
+    for p in points:
+        if "grip" in p or "pulse" in p:
+            require(p["cue"] not in used,title+" 兵器动作重复借用同一依据")
+            used.add(p["cue"])
+        if "grip" in p:
+            g=p["grip"]
+            require(isinstance(g,list) and len(g)==2 and label(g[0]) and g[0] in hands,
+                    title+" 换手未指定已登记的兵器")
+            prop=g[0]
+            old,new=hands[prop],owners(g[1])
+            require(old!=new,title+" 握持没有变化")
+            require(not old or not new or old & new,title+" 换手缺共持或脱手")
+            hands[prop]=new
+            exclusive()
+        if "pulse" not in p:
+            continue
+        item=p["pulse"]
+        require(isinstance(item,list) and len(item)==2 and label(item[0]) and item[0] in events
+                and item[1] in ("emit","recoil","hit","miss","echo","tail"),
+                title+" 发射编号或事件无效")
+        tag,phase=item
+        log=events[tag]
+        require(phase=="emit" or "emit" in log,title+" 释放前已出现反馈 "+tag)
+        require(phase not in log or phase=="echo",title+" 重复发射或反馈 "+tag)
+        require(phase not in ("hit","miss") or phase==shots[tag],title+" 命中与落空冲突 "+tag)
+        if phase=="echo":
+            require(p["at"]>log["emit"],title+" 回声须晚于声源")
+        log[phase]=p["at"]
+    require(hands==final,title+" 握持末态与下一镜预期不符")
+    for tag,log in events.items():
+        require("emit" in log and (shots[tag]=="unseen" or shots[tag] in log),
+                title+" 缺发射或落点 "+tag)
+
+
+def field(title, spec, points):
+    """Replay named world states. Simultaneous cues all see the previous instant."""
+    from itertools import groupby
+    def name(v):
+        return label(v) and v.strip()==v
+    def mapping(d):
+        return isinstance(d,dict) and d and all(name(k) and name(v) for k,v in d.items())
+    require(isinstance(spec,dict) and {"start","end"} <= spec.keys() <= {"start","end","exclusive"}
+            and mapping(spec["start"]) and mapping(spec["end"])
+            and spec["start"].keys()==spec["end"].keys(),title+" 调度初末态须逐项对应")
+    state=spec["start"].copy()
+    slots=spec.get("exclusive",[])
+    require(isinstance(slots,list) and all(map(name,slots)) and len(set(slots))==len(slots),
+            title+" 独占位置无效")
+    def check_slots():
+        for slot in slots:
+            require(list(state.values()).count(slot)<=1,title+" 重复占位 "+slot)
+    check_slots()
+    used=set()
+    moved=False
+    for at,group in groupby(points,key=lambda p:number(p["at"])):
+        changes={}
+        for p in group:
+            if not ("move" in p or "needs" in p):
+                continue
+            msg=title+" "+str(at)+"s "+p["cue"]
+            require(p["cue"] not in used,msg+" 重复借用调度依据")
+            used.add(p["cue"])
+            if "needs" in p:
+                require(mapping(p["needs"]),msg+" 调度前提无效")
+                for k,v in p["needs"].items():
+                    require(state.get(k)==v,msg+" 前提未成立 "+k+" 应为 "+v+" 实为 "+str(state.get(k)))
+            if "move" in p:
+                delta=p["move"]
+                require(isinstance(delta,dict) and delta,msg+" 缺调度变化")
+                for k,pair in delta.items():
+                    require(k in state and isinstance(pair,list) and len(pair)==2 and
+                            all(map(name,pair)) and pair[0]!=pair[1],msg+" 调度对象或变化无效 "+str(k))
+                    require(k not in changes,msg+" 同时重复移动 "+k)
+                    require(state[k]==pair[0],msg+" 起点不接上拍 "+k+" 应为 "+state[k])
+                    changes[k]=pair[1]
+        if changes:
+            moved=True
+            state.update(changes)
+            check_slots()
+    require(moved,title+" 调度无变化")
+    for k,v in spec["end"].items():
+        require(state[k]==v,title+" 调度末态不符 "+k+" 应为 "+v+" 实为 "+state[k])
+
+
+def motion(title, rule, job, data, shot_body=None):
+    """Check declared pose cues on the planned source clock, never pixel content."""
+    import promptcheck
+    from flow import cue
+    points = rule["stage"]["motion"]
+    require(isinstance(points, list) and len(points) >= 2 and
+            job.get("kind") == "video" and "file" not in job and
+            rule.get("track", "picture") == "picture", title+" 动作排演需要视频正文和至少两个动作点")
+    text = job["prompt"].split("【逐镜演绎】")[-1].split("【全局约束】")[0]
+    ranges = list(promptcheck.RANGE.finditer(text))
+    require(ranges, title+" 动作排演需要镜头起止时间")
+    bounds = [(0, number(job["seconds"]))]
+    if "beat" in rule:
+        bounds.append(span(job["spans"][rule["beat"]-1]))
+    if "src" in rule:
+        bounds.append(span(rule["src"]))
+    start, end = max(x for x,y in bounds), min(y for x,y in bounds)
+    # Time is independent of prose order for simultaneous actions.
+    active = {}
+    last, cursor, floor = -1, 0, 0
+    fields = {"at","cue","open","close"}
+    if "weapons" in rule["stage"]:
+        fields.update(("grip","pulse"))
+    if "field" in rule["stage"]:
+        fields.update(("move","needs"))
+    anchors = []
+    for p in points:
+        require(isinstance(p, dict) and {"at","cue"} <= p.keys() <= fields,
+                title+" 动作点字段有误")
+        t, phrase = number(p["at"]), p["cue"]
+        require(label(phrase) and start <= t < end and t >= last, title+" 动作点越界或时间倒置")
+        require(text.count(phrase)==1 and (shot_body is None or phrase in shot_body),
+                title+" 逐镜动作缺失、重复或错镜 "+phrase)
+        pos = text.index(phrase)
+        if t != last:
+            floor = cursor
+        require(pos >= floor, title+" 动作正文因果倒置 "+phrase)
+        cursor = max(cursor, pos+len(phrase))
+        last = t
+        require(any(float(m[1]) <= t < float(m[2]) and
+                    m.end() <= pos and pos+len(phrase) <= (ranges[i+1].start() if i+1<len(ranges) else len(text))
+                    for i,m in enumerate(ranges)), title+" 动作未落在对应镜时 "+phrase)
+        anchors.append(phrase)
+        if "close" in p:
+            k = p["close"]
+            require(label(k) and k in active and active[k] < t, title+" 复原或分离缺少在先动作")
+            del active[k]
+        if "open" in p:
+            k = p["open"]
+            require(label(k) and k not in active, title+" 临时动作重复开始")
+            active[k] = t
+    require(not active, title+" 临时动作未收束 "+str(list(active)))
+    require(cue(rule,data) in anchors, title+" 核心动作未登记到时间线上")
+    if {"rhythm","continuous"} & rule["stage"].keys():
+        import rhythm
+        rhythm.check(title,rule["stage"],ranges)
+
+
 def check(data,bodies,profiles):
     from flow import cue
     rules=data["flow"]
@@ -69,10 +236,20 @@ def check(data,bodies,profiles):
             continue
         cfg=r["stage"]
         require(isinstance(cfg,dict) and cfg and set(cfg)<={"lift","enter","exit","after","read",
-                "route","art","acting","effect"},k+" 排演字段无效")
+                "route","art","acting","effect","motion","weapons","field","rhythm","continuous"},k+" 排演字段无效")
         job=data["jobs"][r["job"]]
         phrase=cue(r,data)
         body=bodies[r["shot"]] if "shot" in r else job.get("prompt","")
+        if {"rhythm","continuous"} & cfg.keys():
+            require("motion" in cfg,k+" 节奏排演需要镜内动作点")
+        if "motion" in cfg:
+            motion(k, r, job, data, body if "shot" in r else None)
+        if "field" in cfg:
+            require("motion" in cfg,k+" 多线调度需要镜内动作点")
+            field(k,cfg["field"],cfg["motion"])
+        if "weapons" in cfg:
+            require("motion" in cfg,k+" 兵器排演需要镜内动作点")
+            weapons(k,cfg["weapons"],cfg["motion"])
         if {"acting","effect"} & cfg.keys():
             require("shot" in r,k+" 动作顺序需限定同镜，跨镜请用 after")
         def visible(s):
@@ -90,6 +267,10 @@ def check(data,bodies,profiles):
             require(isinstance(pose,dict) and set(pose)==(keys if name=="exit" else keys|{"from","tolerance"})
                     and label(pose["space"]) and isinstance(pose["state"],dict) and pose["state"]
                     and all(label(a) and label(b) for a,b in pose["state"].items()),k+" 交接状态不全")
+            if "field" in cfg:
+                edge=cfg["field"]["start" if name=="enter" else "end"]
+                for key in pose["state"].keys() & edge.keys():
+                    require(pose["state"][key]==edge[key],k+" 调度与接缝不符 "+name+" "+key)
             v=vector(pose["velocity"])
             visible(pose["proof"])
             if name=="exit":

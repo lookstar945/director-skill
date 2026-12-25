@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "brief": "石桥断开，下一条沿用同侧固定全景，追兵在断口前停步。预制的断桥实景帧是两条共用的接缝。图像为待提供的占位路径。",
+  "adapters": {
+    "cam": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "项目参考视频入口",
+      "mode": "ends",
+      "images": 2,
+      "native": true,
+      "max_seconds": 10
+    },
+    "follow": {
+      "driver": "agent",
+      "kind": "video",
+      "model": "项目参考视频入口",
+      "mode": "first",
+      "images": 1,
+      "native": true,
+      "max_seconds": 10
+    }
+  },
+  "jobs": {
+    "bridge": {
+      "kind": "image",
+      "role": "frame",
+      "subject": "石桥",
+      "stage": "base",
+      "file": "inputs/bridge.png"
+    },
+    "strike": {
+      "kind": "video",
+      "route": "cam",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "bridge",
+        "@图片2": "broken"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 完整桥面起幅。@图片2 固定断口与石狮的落幅。\n【逐镜演绎】\n镜1｜0–5秒 岸边全景，北岸石狮旁第三块桥板完好。白雷劈中桥板，石板坠河，第三块桥板只剩半人宽的断口，东沿卡着三角残石。石屑落水。"
+    },
+    "broken": {
+      "kind": "image",
+      "role": "frame",
+      "subject": "石桥",
+      "stage": "断桥",
+      "file": "inputs/broken.png"
+    },
+    "reverse": {
+      "kind": "video",
+      "route": "follow",
+      "seconds": 5,
+      "handles": [
+        0.5,
+        0.5
+      ],
+      "native": true,
+      "refs": {
+        "@图片1": "broken"
+      },
+      "beats": [
+        {
+          "action": 3,
+          "hold": 1
+        }
+      ],
+      "prompt": "【参考素材】\n@图片1 断桥起幅。\n【逐镜演绎】\n镜1｜0–5秒 保持上镜岸边全景，石狮在远侧，第三块桥板只剩半人宽的断口，东沿卡着三角残石。雷光已退，灰尘顺风变薄，追兵的靴尖在断口前停住。"
+    }
+  },
+  "shotmap": {
+    "world": {
+      "当下": {
+        "桥面": "base"
+      }
+    },
+    "scene_states": {
+      "石桥": {
+        "key": "桥面",
+        "stages": {
+          "base": {
+            "cue": "第三块桥板完好",
+            "refs": [
+              "bridge"
+            ]
+          },
+          "断桥": {
+            "cue": "第三块桥板只剩半人宽的断口",
+            "refs": [
+              "broken"
+            ]
+          }
+        }
+      }
+    },
+    "shots": [
+      {
+        "id": "strike",
+        "job": "strike",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "岸边全景",
+        "end": "石屑落水",
+        "before": {
+          "桥面": "base"
+        },
+        "after": {
+          "桥面": "断桥"
+        },
+        "cause": "白雷劈中桥板"
+      },
+      {
+        "id": "reverse",
+        "job": "reverse",
+        "lane": "当下",
+        "scene": "石桥",
+        "seconds": 5,
+        "start": "保持上镜岸边全景",
+        "end": "靴尖在断口前停住",
+        "before": {
+          "桥面": "断桥"
+        }
+      }
+    ],
+    "shared_frames": {
+      "reverse": {
+        "source": "strike",
+        "frame": "broken",
+        "states": {
+          "桥面": "断桥"
+        }
+      }
+    }
+  }
+}

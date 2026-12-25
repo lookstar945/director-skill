@@ -119,10 +119,35 @@ def allocate(beats, cap, handles, single=False):
     return best[0][2]
 
 
-def validate_image(name, job, jobs, prop_default="single"):
+CHARACTER_BOARD="横版一张，同一角色、同一衣着比例。左三分之一为上半身近像，脸部放大清晰。右侧等高排列正面全身、四分之三侧身全身、背面全身，头脚完整。"
+
+
+def video_inputs(jobs):
+    """Only images on a generated video's actual input chain are production references."""
+    todo=[k for k,j in jobs.items() if j["kind"]=="video" and "file" not in j]
+    seen=set()
+    while todo:
+        k=todo.pop()
+        if k in seen or k not in jobs:
+            continue
+        seen.add(k)
+        j=jobs[k]
+        refs=j.get("refs",{})
+        require(isinstance(refs,dict),k+" refs 须为对象")
+        todo.extend(refs.values())
+        if "parent" in j:
+            todo.append(j["parent"])
+    return seen
+
+
+def validate_image(name, job, jobs, prop_default="single", *, inputs=None):
     role=job["role"]
     if "custom_layout" in job:
         require(type(job["custom_layout"]) is bool, name+" custom_layout 须为布尔值")
+    if "character_views" in job:
+        require(role=="character" and "file" not in job and job["character_views"] in ("single","four"),
+                name+" character_views 只用于新角色图，取 single 或 four")
+        require(not job.get("custom_layout"),name+" 自定构图与角色预设视图冲突")
     if "prop_views" in job:
         require(role=="prop", name+" 只有道具可用 prop_views")
     require(role in ("character","prop","scene","frame","other"),name+" 未指定图像用途")
@@ -136,7 +161,9 @@ def validate_image(name, job, jobs, prop_default="single"):
     if role=="character":
         require(job["reason"] in ("identity","continuity","requested","required"),name+" 临时造型请写进视频")
         if not job.get("custom_layout"):
-            job["prompt"]="横版一张，同一角色、同一衣着比例。左三分之一为上半身近像，脸部放大清晰。右侧等高排列正面全身、四分之三侧身全身、背面全身，头脚完整。"+job["prompt"]
+            layout=job.get("character_views")
+            if layout=="four" or (layout is None and name in (video_inputs(jobs) if inputs is None else inputs)):
+                job["prompt"]=CHARACTER_BOARD+job["prompt"]
     if role=="prop":
         require(not (job.get("custom_layout") and "prop_views" in job), name+" 自定构图与预设视图冲突")
         if not job.get("custom_layout"):
@@ -149,11 +176,21 @@ def validate_image(name, job, jobs, prop_default="single"):
         job["prompt"]="场景全局总览，明确出入口、地标、动线和主光方向。"+job["prompt"]
 
 
-def compile_plan(source, profiles, *, performance=None):
+def plan_defaults(source, previous=None):
+    """An unmarked stored v1 used three views. New projects default to single."""
+    if "prop_default" in source:
+        return source
+    return dict(source,prop_default=previous.get("prop_default","three") if previous is not None else "single")
+
+
+def compile_plan(source, profiles, *, performance=None, records=None):
     import flow
     data=deepcopy(source)
+    # Derived reports belong to this compilation only. Keep the saved source intact.
+    for field in ("_inspection","_sizes","_previs","_style_review"):
+        data.pop(field,None)
     jobs=data["jobs"]
-    require(data["version"]==1 and isinstance(jobs,dict) and jobs, "工程版本或任务表无效")
+    require(type(data["version"]) is int and data["version"]==1 and isinstance(jobs,dict) and jobs, "工程版本或任务表无效")
     require(all(ID.fullmatch(k) for k in jobs),"任务名只用文字、数字、下划线、短横线")
     book=data.get("voices",{})
     for who,style in book.items():
@@ -173,15 +210,20 @@ def compile_plan(source, profiles, *, performance=None):
         if job.get("kind")=="image":
             require("{{" not in text and "}}" not in text,"未解析图片变量")
         job["prompt"]=text
+    import handoffplan
+    data["_handoffs"]=[]
     if "layouts" in data.get("shotmap",{}):
         import atmosphere, shotmap
-        atmosphere.dependencies(data["jobs"],shotmap.resolve(data))
+        atmosphere.dependencies(data["jobs"],shotmap.resolve(data),data["_handoffs"])
+    hard={k:set(j.get("wait_for",[])) for k,j in jobs.items()}
     if "scene_states" in data.get("shotmap",{}):
         import shotmap
         shotmap.scene_handoff(data,profiles=profiles)
     if "entity_states" in data.get("shotmap",{}):
         import entity_handoff, shotmap
         entity_handoff.check(data,shotmap.resolve(data),profiles=profiles)
+    handoffplan.bind(data,profiles,hard)
+    inputs=video_inputs(jobs)
     roots={}
     identities={}
     graph={}
@@ -204,7 +246,7 @@ def compile_plan(source, profiles, *, performance=None):
                     and all(label(origin.get(f)) for f in ("observed","image","source"))
                     and number(origin["pts"])>=0,name+" 继承帧需保留来源、版本和观察记录")
         if j["kind"]=="image":
-            validate_image(name,j,jobs,data.get("prop_default","single"))
+            validate_image(name,j,jobs,data.get("prop_default","single"),inputs=inputs)
             if j["role"] in ("character","prop","scene"):
                 subject=j["subject"]
                 key=(j["role"],subject)
@@ -250,6 +292,15 @@ def compile_plan(source, profiles, *, performance=None):
                     len(tags)<=p.get(limit,0), name+" 参考类型、编号或槽数错误 "+medium)
         require(len(refs)<=p.get("total",len(refs)),name+" 总附件过多")
         require(sum(k.startswith("@图片") for k in refs)>=p.get("min_images",0),name+" 缺入口要求的图片")
+        # Preserve a previously submitted sheet only if the original job signature
+        # matches exactly. Unsubmitted jobs and all explicit layout changes use current rules.
+        rec=(records or {}).get(name,{})
+        if (j["kind"]=="image" and j["role"]=="character" and name not in inputs
+                and not j.get("custom_layout") and "character_views" not in j
+                and rec.get("phase") in ("approved","review","claimed","sending","unknown","queued")):
+            previous=dict(j,prompt=CHARACTER_BOARD+j["prompt"])
+            if digest([previous,p,None])==rec.get("signature"):
+                j["prompt"]=previous["prompt"]
         providers.validate(p,j)
         if j["kind"]!="video":
             continue
@@ -339,6 +390,7 @@ def compile_plan(source, profiles, *, performance=None):
             performance[name]=s.split("【逐镜演绎】")[-1].split("【全局约束】")[0]
         compiled_text[name]=delivery_text(name,s,p)
     order=list(TopologicalSorter(graph).static_order())
+    handoffplan.check_graph(data,graph,order)
     if "edit" in data:
         spec=timeline(data,None)
         rows,*_=roughcut.plan(spec,Path.cwd(),False)
@@ -418,6 +470,9 @@ def compile_plan(source, profiles, *, performance=None):
         if any("stage" in rule for rule in data["flow"].values()):
             import blocking
             blocking.check(data,bodies,profiles)
+    if "moments" in data:
+        import setpieces
+        setpieces.prepare(data,bodies)
     if "inspection" in data:
         import inspection
         data['_inspection']=inspection.audit(data)

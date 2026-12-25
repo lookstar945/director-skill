@@ -20,6 +20,8 @@ regions 可省略，各框为画面左上角 x、y 和宽、高的比例。查 f
 
 ## 回填
 
+一帧多用或预排反打时见[实帧批量派生](parallel-handoff.md#实帧批量派生)。单个目标仍可按下例处理。
+
 来源视频通过复核后，仍对同一 key 调 inspect_media。将 folder 和 file 换为本次返回的工程内目录和已看过的候选文件。目标视频须待拍，目标槽已有 role=frame 的起幅或实景图。没有专用帧槽时，先在计划中安排适合的实景帧与提示词，不挤掉必要身份图。纯文字入口仅将观察写入后镜，跳过绑定。
 
     {"use_frame":{"folder":".cine/本次目录","file":"06.png","target":"next","slot":"@图片1","observed":"青衣人在左低身，杖在右侧直立，只用于桥面站位","states":{}}}
@@ -28,4 +30,4 @@ states 填原槽在 scene_states、entity_states 中对应的全部状态键和�
 
 结果是未提交的 plan、revision、impact 和 frame。核对后按当前版本 save_production 保存，advance_production 用 submit=0 只登记本地图并处理既有任务，再按实际画面 review_media。未通过时后镜继续等待。绝不代替生成授权。源片、候选文件或采用剪点改变时重新核对。来源和图像摘要会在素材登记时检查，剪点需另查。保留 .cine 下已使用的帧文件。
 
-遇到旧态回退风险，先读[回片状态对照](statewatch.md)。固定框或跟踪框都能接入 guards。核对失败时先查取景、遮挡和变化时机。
+遇到旧态回退风险，先读[回片状态对照](statewatch.md)。先用 auto_watch 提议局部框，确认后用 confirm_watch。自行选框或跟踪时，guards 默认只读，需暂停异常分支时同传 enforce_watch 为 true。核对失败先查取景、遮挡和变化时机。

@@ -1,4 +1,5 @@
 """Offline evidence from a set of local takes. No upload, model call, or auto approval."""
+import project_io
 import argparse
 from collections import Counter
 from pathlib import Path
@@ -51,7 +52,7 @@ def inspect(path):
         p=(base/name).resolve()
         require(p.is_relative_to(base) and p.is_file(),"文件缺失或位于样片目录外")
         return p
-    book=json.loads(path.read_text(encoding="utf-8-sig"))
+    book=project_io.read(path)
     require(isinstance(book,list) and book,"缺样片")
     used=set()
     rows=[]
@@ -67,7 +68,7 @@ def inspect(path):
         sha=review.fingerprint(media)
         require(sha not in used,"重复媒体，不能重复计数")
         used.add(sha)
-        notes=json.loads(local(rec.get("notes")).read_text(encoding="utf-8-sig"))
+        notes=project_io.read(local(rec.get("notes")))
         prompt=review.fingerprint(local(rec.get("prompt")))
         require(prompt==rec.get("prompt_sha256"),"提示词已变化，请核对原始提交稿")
         pts,levels=review.index(review.binary(),media)

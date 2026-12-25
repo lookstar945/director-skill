@@ -9,8 +9,7 @@ sys.dont_write_bytecode = True
 from bindcheck import verify, check, named
 
 
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+from project_io import read
 
 
 def fingerprint(path):

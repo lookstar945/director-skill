@@ -34,11 +34,50 @@ def compile_version(source, order):
     return jobs,result,bodies
 
 
+def compare_direction(old,new,left,right,notes):
+    """Protect declared dramatic beats, independently of job names and shot numbers."""
+    before=old.get("direction",{}).get("beats",[])
+    if not before:
+        return
+    current=new.get("direction",{}).get("beats",[])
+    by_id={row["id"]:row for row in current}
+    order={row["id"]:i for i,row in enumerate(current)}
+    def positions(items):
+        return {(x["job"],x["n"]):i for i,x in enumerate(items)}
+    src,dst=positions(left),positions(right)
+    last=-1
+    channels={"light":"光线","frame":"构图","color":"色彩","sound":"声音","voice":"人声"}
+    for prev in before:
+        tag=prev["id"]
+        require(tag in by_id,tag+" 适配稿漏导演关键拍")
+        now=by_id[tag]
+        require(order[tag]>last,tag+" 适配改变导演关键拍顺序")
+        last=order[tag]
+        old_key=prev["asset"],prev["beat"]
+        new_key=now["asset"],now["beat"]
+        if old_key in src:
+            require(dst.get(new_key)==src[old_key],tag+" 适配将导演依据移到其他表演拍")
+        require(set(prev.get("after",()))<=set(now.get("after",())),tag+" 适配丢失前因")
+        require(now.get("min_time",0)+1e-6>=prev.get("min_time",0),tag+" 适配缩短关键拍保留时间")
+        for key,label in (("business","角色表演"),("av","视听")):
+            was,is_now=prev.get(key,{}),now.get(key,{})
+            for name,value in was.items():
+                item=channels.get(name,name) if key=="av" else name
+                require(name in is_now,tag+" 适配漏"+label+"依据 "+item)
+                if is_now[name]!=value:
+                    notes.append(tag+" 复看"+label+"变化 "+item+"　"+value+" → "+is_now[name])
+        if any(prev.get(k)!=now.get(k) for k in ("expect","change","cause","absent","lane","mouth")):
+            notes.append(tag+" 核对角色、状态和揭示条件变化")
+        if prev["proof"]!=now["proof"] or prev.get("shot")!=now.get("shot"):
+            notes.append(tag+" 核对关键拍正文或镜次变化")
+
+
 def compare(old,new,guide):
     left,a,first=compile_version(old,guide["from"])
     right,b,second=compile_version(new,guide["to"])
     require(len(a)==len(b),"拍数变化，须另核新增、删减或重组的表演")
     notes=[]
+    compare_direction(old,new,a,b,notes)
     def keep_stage(title,r,other):
         prev=r.get("stage",{})
         now=other.get("stage",{})

@@ -5,7 +5,7 @@ from spacecheck import vec, intersects
 from multiview import dot, delta, unit
 
 
-def dependencies(jobs,spec):
+def dependencies(jobs,spec,handoffs=None):
     owners={s["key"] for s in spec.get("scene_states",{}).values()}
     keys={}
     for scene,layout in spec["layouts"].items():
@@ -26,6 +26,11 @@ def dependencies(jobs,spec):
         prior=latest.get(token)
         if prior and prior!=job:
             jobs[job]["wait_for"]=sorted(set(jobs[job].get("wait_for",[]))|{prior})
+            if handoffs is not None:
+                row=dict(source=prior,target=job,key=k,stage=shot.get("before",{}).get(k),
+                         options=[],visible=True,kind="environment")
+                if row not in handoffs:
+                    handoffs.append(row)
         if k in updates and updates[k]!=shot.get("before",{}).get(k):
             latest[token]=job
 

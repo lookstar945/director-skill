@@ -1,18 +1,14 @@
 """Read-only preflight of two versions. No submission, no project writes."""
 import json,argparse
-from pathlib import Path
+from project_io import read as load
 from director import ACTIVE, routes, review_changes
-from production_plan import compile_plan
+from production_plan import compile_plan, plan_defaults
 
-def load(path):
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
-
-def compiled(doc, *, include_data=False):
+def compiled(doc, *, include_data=False, records=None):
     plan=doc.get("plan",doc)
-    if "plan" in doc and "prop_default" not in plan:
-        plan=dict(plan,prop_default="three")
+    plan=plan_defaults(plan,doc.get("plan"))
     profiles=routes(plan)
-    data,graph,order=compile_plan(plan,profiles)
+    data,graph,order=compile_plan(plan,profiles,records=doc.get("records") if "plan" in doc else records)
     if include_data:
         return data,graph,order
     return {k:(v,profiles.get(v.get("route"))) for k,v in data["jobs"].items()},graph,order
@@ -21,9 +17,8 @@ def compare(before,after):
     a,_,_=compiled(before)
     src=before.get("plan",before)
     dst=after.get("plan",after)
-    if "prop_default" not in dst and "plan" in before:
-        dst=dict(dst,prop_default=src.get("prop_default","three"))
-    b,graph,order=compiled(dst)
+    dst=plan_defaults(dst,before.get("plan"))
+    b,graph,order=compiled(dst,records=before.get("records"))
     removed=a.keys()-b.keys()
     direct={k for k in b if b[k]!=a.get(k)}
     dirty=set(direct)
@@ -38,7 +33,9 @@ def compare(before,after):
     cuts=dst.get("edit",{})
     edit_ids=[v["id"] for v in cuts.get("clips",[]) if v["asset"] in dirty]
     reasons=review_changes(src,dst)
-    return dict(revision=before.get("revision"),direct=sorted(direct),removed=sorted(removed),
+    import handoffplan
+    seam_check=handoffplan.recheck(dst,changed)
+    return dict(revision=before.get("revision"),**({"recheck_seams":seam_check} if seam_check else {}),direct=sorted(direct),removed=sorted(removed),
                 via=inherited,unchanged=sorted(b.keys()-dirty),check_cuts=edit_ids,
                 review_edit=bool(changed or src.get("edit")!=dst.get("edit")),
                 review_story=bool(reasons),review_reasons=reasons,

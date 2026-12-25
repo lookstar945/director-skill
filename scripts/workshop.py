@@ -1,4 +1,5 @@
 """Offline checks for director observations. No model inference or remote jobs."""
+import project_io
 import argparse
 from decimal import Decimal
 import json
@@ -150,7 +151,7 @@ if __name__=="__main__":
     p.add_argument("file",type=Path)
     args=p.parse_args()
     try:
-        data=json.loads(args.file.read_text(encoding="utf-8-sig"))
+        data=project_io.read(args.file)
         result=methods[args.check](data)
     except (ValueError,KeyError,ArithmeticError,TypeError,OSError) as e:
         p.error(str(e))

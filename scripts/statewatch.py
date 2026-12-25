@@ -56,6 +56,7 @@ def classify(trace):
 
 def run(path,window,times,cuts,tracks,guards,pr):
     from framepick import decode
+    from visualfix import brightness
     require(isinstance(guards,dict) and 1<=len(guards)<=6 and len(times)<=720,
             "一次比对 1–6 处，采用段至多 720 帧")
     pts,raw=decode(path,window,None,(W,H),721,rgb=True)
@@ -66,6 +67,7 @@ def run(path,window,times,cuts,tracks,guards,pr):
     results,ids,start={},set(),0
     for name,g in guards.items():
         require(label(name) and ("track" in g)!=("box" in g),"状态检查须选一个跟踪对象或固定框")
+        require(label(g.get("state",name)),"状态键不能为空")
         begin=number(g["start"])
         require(window[0]<=begin<=times[-1],"检查起点在取证区间外")
         first=next(i for i,t in enumerate(times) if t>=begin)
@@ -108,6 +110,8 @@ def run(path,window,times,cuts,tracks,guards,pr):
                 mode="unknown"
                 if min(old,new)<=min(36,.55*gap) and abs(old-new)>=max(4,.18*gap):
                     mode="old" if old<new else "new"
+                if mode!="new" and brightness(a,refs["new"]):
+                    row["brightness_shift"]=True
                 row.update(match=mode,old=round(old,2),new=round(new,2))
             trace.append(row)
         status,runs=classify(trace)
@@ -115,7 +119,7 @@ def run(path,window,times,cuts,tracks,guards,pr):
             ids.update((max(0,r["start"]-1),r["start"],r["end"]))
         results[name]=dict(status=status,anchors=anchors,start=times[first],gap=round(gap,2),
                            runs=runs[:5],count=len(runs),trace=trace,
-                           **{k:g[k] for k in ("box","track") if k in g})
+                           **{k:g[k] for k in ("box","track","state") if k in g})
     return results,start,ids
 
 
@@ -136,6 +140,8 @@ article{position:relative}b{position:absolute;border:2px solid #ffd084;pointer-e
     modes={"new":"接近新态","old":"接近旧态","cut":"切镜待重标","lost":"跟踪中断","unknown":"无法判断"}
     colors={"new":"#66c1af","old":"#f08169","cut":"#8ca1ae","lost":"#8ca1ae","unknown":"#edbf72"}
     page.append("<h1>"+("有候选帧，需目视复核" if report["status"]=="review" else "暂停继承，检查异常区间")+"</h1>")
+    from visualfix import panel
+    page.append(panel(report))
     page.append("绿为接近新态，红为接近旧态，黄为无法判断，灰为切镜或跟踪中断。每格对应一帧。")
     for name,item in checks.items():
         page.append("<h2>"+escape(name)+"　"+str(item["start"])+" 秒起</h2><div>")

@@ -148,7 +148,8 @@ def check(data,spec,profiles=None,bodies=None):
                         job+" 尾帧状态错误 "+key)
             prior=previous.get((lane,key))
             if prior and bodies is None and prior!=job:
-                current["wait_for"]=sorted(set(current.get("wait_for",[]))|{prior})
+                import handoffplan
+                handoffplan.record(data,prior,job,key,initial[key],allowed,key in shown,r["role"])
             if any(key in s.get("after",{}) for s in shots):
                 previous[lane,key]=job
     require(used==set(rules),"存在未使用的角色道具状态 "+str(set(rules)-used))

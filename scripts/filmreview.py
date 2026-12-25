@@ -1,4 +1,5 @@
 """Offline signal triage of an actual film. Evidence, never an automatic cut list."""
+import project_io
 import argparse
 import json
 import re
@@ -172,5 +173,5 @@ if __name__=="__main__":
     p.add_argument("film",type=Path)
     p.add_argument("--rules",type=Path)
     a=p.parse_args()
-    rules=json.loads(a.rules.read_text(encoding="utf-8-sig")) if a.rules else {}
+    rules=project_io.read(a.rules) if a.rules else {}
     print(json.dumps(scan(a.film,rules),ensure_ascii=False,indent=2))

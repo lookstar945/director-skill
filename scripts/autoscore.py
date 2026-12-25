@@ -1,4 +1,5 @@
 """Story-first cue selection. Operates on local edit metadata, never obtains recordings."""
+import project_io
 import argparse
 from copy import deepcopy
 import json
@@ -308,7 +309,7 @@ if __name__=="__main__":
     parser.add_argument("--refresh",nargs="+",choices=list(musictrends.SOURCES))
     opts=parser.parse_args()
     def load(file):
-        return json.loads(file.read_text(encoding="utf-8-sig"))
+        return project_io.read(file)
     req=load(opts.input)
     if opts.trends:
         req["snapshot"]=load(opts.trends)

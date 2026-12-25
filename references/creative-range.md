@@ -4,9 +4,21 @@
 
 制作美术时可用 `python scripts/treatment.py --atelier "*"` 列名称，或 `python scripts/treatment.py --atelier 水墨 --media 水墨` 看同场角色、道具、空间和运动。可重复 --atelier 比较不同媒介。案例用法见[试装与搭景](atelier.md)。
 
+## 画风选择与接续
+
+从需求中提取画风，再把剧本中的人和物代入。可用 style_guide(text) 或 python scripts/treatment.py --style "真人背景加手绘人物"。星号列索引。24 类基础媒介和[25 个细分方向](../assets/style-profiles.json)共用同一选择器。--media 与 --atelier 可以填写实真人、双城之战画风、珠光写实3D 等常用说法。作品名只用于定位画法，输出原创角色、服装和场所，不把作品名塞进最终生成词。别名匹配只作建议，需读原句核实否定、时段、对象和混合关系，没命中的特征保留待推导。
+
+- 先选关键差别。真人以现场光、面部肌肉和织物受力为准。绘制感三维看骨面切块、笔触附着和虚实边。珠光高拟真三维先看头雕、眼球层次、颊面柔光与成束发丝，移走饰品后仍应成立。用户要求贝母首饰时，只改饰品。UE5 等词表示视觉参照，不代表实际调用了该引擎。
+- 人物固定眼距、鼻颏侧轮廓、头肩比例和服装分割。道具固定握持尺度、拼缝与材质。场景固定光源、建筑尺度和前后层。角色变身、场地破坏或换装时沿用已发生的出态，别用画风锁把旧外观带回来。先稳定构图里的形状，再选颜色和细节。美术示例仅示意方法，勿把示例角色、道具直接带到新片。
+- 对照入镜、转头或冲刺峰值、遮挡后重现、特效退去和下一镜。身份轮廓跟随透视变，笔触附着在表面，反光随视角和光源变，手绘特效可按设计暂时打破笔触密度。分辨暂时拖影与持续变脸。混合时每个部位指定主媒介、共同受光与接触影，禁止一次把多套全画面指令叠满。
+- 需要跨镜检查才启用 [三镜示例](../assets/style-link.json) 的 treatment.style_link。从来源任务的 locks 继承关键可见短句。from 指任务名，keep 可选，默认沿用全部。用已有 design 占位统一替换，最终正文仍须含展开后的短句。保持同画风时，换景别可省略看不见的维度，须保住仍可见的画法或材料。主动转画风时，列出保留的维度、目标 media 和新画法，给 shift.why 说明剧情动机，shift.cue 对应最终正文中的切换依据。同一请求内有多镜时再用 flow.shot 为易丢的镜头定位。不要把转画风动作硬套在普通换景上。
+- style_link 只核正文，不传图、不绑定队列。实际参考使用 refs，变化依赖见[并行与实帧](parallel-handoff.md)。inspect_storyboard 的 review.styles 和 production_status.jobs 中的 style_review 列出待核点。实际工程可单独调用 inspect_media，传 {"style_check":{"src":[1,5],"at":2.5,"against":"walk","ref_src":[3,6]}}。against 可省，使用时须为同工程另一份已验收的图或视频。图不填时码。视频按源秒选不超过 20 秒的区间，at 与 ref_at 分别指定本镜与参照时刻，未指定时按画面变化挑选。打开返回的 index 看原帧，切镜处重新对位。对照页只供审片，不是继承帧。快速运动、闪光和连续遮挡还要播放原片。看不清就标待核，按既有复核与返修流程处理。
+
+方法参考公开可读的 [Long-form Continuity Bible](https://github.com/nolanx-ai/nolanx.ai/blob/main/skills/long-form-continuity-bible/SKILL.md) 的长期稳定特征、[Image Art Direction](https://github.com/waterblower/Omni-Art-Skills/blob/main/image-art-direction/SKILL.md) 的参考用途区分及 [Video Asset Bible](https://github.com/g0dam/video-studio-skills/blob/main/video-asset-bible/SKILL.md) 的比例、衣料和跨镜变化核对。独立实现，未引入外部代码、模型或自动制图步骤。离线复测见 scripts/test_stylebook.py。
+
 ## 1 造型如何变成运动
 
-按需查[媒介表](../assets/media-language.json)。每行依次给造型、运动和复看问题。选择器只加载匹配项。示例从技能目录运行：
+按需查[媒介表](../assets/media-language.json)。每行依次给造型、运动和复看问题。选择器只返回匹配项。示例从技能目录运行：
 
     python scripts/treatment.py --media 水墨 --format 无缝循环 --motion 飞行
     python scripts/treatment.py --media "*" --format "*" --motion "*"
@@ -53,7 +65,7 @@
 
 ## 5 从没见过的参考学风格
 
-先按素材用途看整体、局部、运动三个尺度。有一张图时只承诺静态证据，运动标为拟定。多张时分开稳定特征和偶然内容。把“它很精致”翻译成可被另一个画面验证的规则。
+人物换媒介时，用[同一角色的三种画法](character-look.md#同一角色的三种画法)分开身份和表面表现。先按素材用途看整体、局部、运动三个尺度。有一张图时只承诺静态证据，运动标为拟定。多张时分开稳定特征和偶然内容。把“它很精致”翻译成可被另一个画面验证的规则。
 
 1. 缩小看轮廓、负形、明度分组和第一焦点。放大看轮廓过渡、表面反射、笔触方向与细节密度。连续看哪些纹理随物体，哪些固定在纸面或镜片。
 2. 每条规律都做一次迁移。若删掉原人物、换地点、改动作后仍知道该怎么画，它才具备迁移价值。没有充分依据的创作者、模型和镜头参数不猜。
@@ -68,7 +80,7 @@
 
 看[纸灯演示](../assets/treatment.json)。正式工程可在 plan 顶层按任务名加 treatment。只启用需要的字段。以任务最终交付正文为准，元数据不发给模型。
 
-- locks 按维度填要保留的连续短语，forbid 列不得进入正文的原片残留。检查的是字符串，避免拿含否定词的整句做语义结论。media、format 仅记录选择。
+- locks 按维度填要保留的连续短语，forbid 列不得进入正文的原片残留。检查的是字符串，避免拿含否定词的整句做语义结论。format 记录片型，media 给画风复看建议，使用 style_link 才校验跨任务画风关系。
 - sources 每条用 source 说明来源和部位或时间，scope 定唯一范围，observed 写观察，carry 写新正文原文，exclude 写不带入项。真实附件加 slot，source 改填实际素材 ID，时码并入 observed。只看风格而未传图时不虚构槽。mode 选上表值，换内容时 replace 为新正文的落点。fusion 至少两份来源。
 - motions 按 actor、action、at、points 记录任务内动作窗口、至少两个有序的秒点与正文原文。exclusive 标明不可同时占用的具体资源，如“甲右手”。共握道具不必独占。与 ensemble 同一事件沿用原记录，不双录。时间按本条任务起算，含首剪余。正文最好按动作先后书写。
 - 有特定能力依赖时列 needs，在 basis 记录 route、model、input 和 features。每项有 tested 或 documented 以及 evidence，写实际测试编号或规格来源和日期。native 专指需要原声。程序比对声明，不能自行证实规格。换入口或模式时重查。先前入口的新版本也要核实。

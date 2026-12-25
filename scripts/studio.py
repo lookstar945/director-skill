@@ -1,9 +1,8 @@
 """Generate a local read-only snapshot. No server, account access or uploads."""
-import argparse, json
+import argparse
 from html import escape
 from pathlib import Path
 import inspection,impact
-from roughcut import require
 
 def h(x):
     return escape(str(x),quote=True)
@@ -24,7 +23,7 @@ def focus(data):
     checks=[
         ("剧本映射","direction" in data),("原句锁定",bool(data.get("locks"))),
         ("风格","treatment" in data),("视效","vfx" in data),
-        ("短叙事","shortform" in data),("还原与交接","flow" in data),
+        ("名场面","moments" in data),("短叙事","shortform" in data),("还原与交接","flow" in data),
         ("群戏", "impacts" in sm or any("ensemble" in s for s in sm.get("shots",[]))),
         ("人物与道具","entity_states" in sm),("场景变化","scene_states" in sm),
         ("尺度","dimensions" in data or "scale" in sm or "scale_links" in sm),
@@ -41,6 +40,12 @@ def describe(doc,data,graph,order):
     jobs=data["jobs"]
     rec=doc.get("records",{})
     review=dict(data["_inspection"]) if "inspection" in data else inspection.audit(data)
+    if any(r.get("watch_hold") for r in rec.values()):
+        import watch
+        review["watch_wait"]=watch.waiting(rec,data,graph,order)
+    if data.get("_handoffs"):
+        import handoffplan
+        review["handoffs"]=handoffplan.guide(data,graph,order,rec)
     if "inspection" in data:
         review["disposition"]=inspection.disposition(data,review)
     if "shortform" in data:
@@ -53,6 +58,11 @@ def describe(doc,data,graph,order):
     if "flow" in data:
         import flow
         review["flow"]=flow.trace(data,doc)
+    if data.get("_style_review"):
+        review["styles"]=data["_style_review"]
+    if "moments" in data:
+        import setpieces
+        review["moments"]=setpieces.report(data,review["flow"])
     if "combat" in data:
         import combat
         review["combat"]=combat.checkpoints(data,review["flow"])
@@ -95,11 +105,13 @@ def board(doc,root=None,budget=None):
                 major="优先复看",minor="局部建议",note="观察")
     for key,ids in info["review"].get("disposition",{}).items():
         add('<p><b>'+labels[key]+'</b>　'+h("、".join(ids))+'</p>')
+    for k,parents in info["review"].get("watch_wait",{}).items():
+        add("<p><b>暂停继承</b>　"+h(k)+"　待核来源 "+h("、".join(parents))+"</p>")
     add('<div class="stats">')
     for name,n in [("媒体任务",len(jobs)),("已验收",sum(j["state"]=="approved" for j in info["jobs"])),("已登记镜头",len(shots)),("待处理",len(issues))]:
         add(f'<div><strong>{n}</strong>{name}</div>')
     narrative=any(p.get(k) for k in ("script","look","design","dimensions","shortform","combat","previs","flow"))
-    tabs=[("story","原稿",narrative),("shots","连戏",shots),("jobs","素材与提示词",True),
+    tabs=[("story","原稿",narrative),("shots","连戏",shots),("handoffs","并行与继承","handoffs" in info["review"]),("jobs","素材与提示词",True),
           ("edit","剪辑",clips),("review","审片",True)]
     add('</div><nav>'+''.join(f'<a href="#{k}">{s}</a>' for k,s,on in tabs if on)+'</nav>')
     if budget:
@@ -139,6 +151,25 @@ def board(doc,root=None,budget=None):
         for row in scene["comparisons"]:
             add('<p>'+h(row["shot"])+'　'+h(row["a"])+' / '+h(row["b"])+'　实际长度比 '+
                 h(round(row["world"],3))+'　画面比 '+h(round(row["low"],3))+' – '+h(round(row["high"],3))+'</p>')
+    for key,row in info["review"].get("styles",{}).items():
+        add("<article><b>画风　"+h(key)+" · "+h(row["media"])+"</b>")
+        if "source" in row:
+            add("<p>沿用 "+h(row["source"])+"　"+h("、".join(row["keep"]))+"</p>")
+        if "shift" in row:
+            add("<p>切换　"+h(row["shift"]["cue"])+"　"+h(row["shift"]["why"])+"</p>")
+        add("<p>"+h("　".join(row["locks"].values()))+"</p>")
+        if "motion" in row:
+            add("<p>"+h(row["motion"])+"</p><small>实片待核　"+h(row["review"])+"</small>")
+        add("</article>")
+    for m in info["review"].get("moments",[]):
+        add("<article><b>名场面　"+h(m["title"])+"</b><p>"+h(m["choice"])+"</p><p>"+h(m["rule"])+"</p>")
+        for mark in m["path"]:
+            timing="待剪" if mark["at"] is None else "–".join(f"{v:g}" for v in mark["at"])+" 秒"
+            tag="◆ " if mark["id"]==m["peak"] else ""
+            add("<p>"+tag+h(timing)+"　"+h(mark["cue"])+"</p>")
+        if m["repeat_of"]:
+            add("<p>与 "+h(m["repeat_of"])+" 共用主画面，请核是否为有意回扣。</p>")
+        add("<p>简化拍法　"+h(m["fallback"])+"</p><small>按实片复核动作与读清时间</small></article>")
     for check in info["review"].get("combat",[]):
         add("<article><b>"+h(check["id"])+"</b>　"+h(check["by"])+" → "+h(check["to"])+
             "　落点 "+h(check["receiver"])+"<p>待看片　"+h(check["question"])+"？</p></article>")
@@ -158,6 +189,18 @@ def board(doc,root=None,budget=None):
     for s in shots:
         use=p.get("inspection",{}).get("uses",{}).get(s["id"],{})
         add(f'<article><b>{h(s["id"])}　{h(s["scene"])} / {h(s["lane"])}</b>　{h(s["job"])} · {h(s["seconds"])} s<p>{h(s["start"])}　→　{h(s["end"])}</p>{h(s.get("before",{}))} → {h(s.get("after",{}))}　{h(use.get("reason","未登记取舍"))}</article>')
+    if "handoffs" in info["review"]:
+        title("handoffs","并行与继承")
+        stages=info["review"]["handoffs"]
+        add("<p>"+h(stages["note"])+"</p>")
+        for i,level in enumerate(stages["layers"],1):
+            add("<p><b>第"+str(i)+"层</b>　"+h("　·　".join(level))+"</p>")
+        for group in stages["changes"]:
+            add("<article><b>"+h(group["key"])+" → "+h(group["stage"])+"</b>　"+
+                h(group["decision"])+"<p>"+h(group["source"])+"　→　"+h("、".join(group["targets"]))+"</p></article>")
+        for link in stages["links"]:
+            slots="、".join(k+" ← "+v for k,v in link["slots"].items()) or "无对应图片槽"
+            add("<p>"+h(link["target"])+" · "+h(link["key"])+"　"+h(slots)+"　"+h(link["action"])+"</p>")
     title("jobs","素材与提交正文")
     add('<input id="query" placeholder="搜索镜号、素材、状态或提示词" aria-label="筛选任务"><section>')
     names=dict(video="视频",voice="声音",music="音乐",image="图像",approved="已验收",planned="计划",ready="待复核")

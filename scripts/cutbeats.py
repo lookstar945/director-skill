@@ -1,4 +1,5 @@
 """Audit source evidence on an original-speed roughcut timeline. No automatic aesthetic score."""
+import project_io
 from pathlib import Path
 import argparse
 import json
@@ -86,7 +87,7 @@ def audit(spec, rows, blocks=None):
 
 
 def read(path, media):
-    spec = json.loads(path.read_text(encoding="utf-8-sig"))
+    spec = project_io.read(path)
     require("rhythm" in spec,"请用带 rhythm 的剪辑计划")
     rows,total,*_ = plan(spec,path.resolve().parent,media)
     return dict(duration=total,**audit(spec,rows))
