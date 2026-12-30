@@ -42,6 +42,7 @@ def verify(pr,checks):
 
 
 def classify(trace):
+    require(trace,"空取样无法判定状态")
     bad=[r for r in trace if r["match"]!="new"]
     if not bad:
         return "consistent",[]

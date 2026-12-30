@@ -7,7 +7,8 @@ import sys
 
 sys.dont_write_bytecode = True
 from bindcheck import verify, check
-from promptcheck import RANGE, REF, prompts
+from promptcheck import RANGE, prompts, timed_action
+from providers import SYNTAX, numbered, slot_names, source_audio
 from production_plan import allocate, fit, delivery_text
 from roughcut import number
 
@@ -15,20 +16,19 @@ from roughcut import number
 from project_io import read as load
 
 
-def delivery(text, job, syntax):
-    check(not re.search(r'“[^”]*@(?:图片|视频|音频)\d+', text), "台词内含素材号，须人工拆分")
-    check(not re.search(r'(?<!@)(?<!片)(?:图|视频|音频)\d+', text), "正文混有自然编号，先核对")
-    media = {"图片": "图", "视频": "视频", "音频": "音频"}
-    def replace(m):
-        return media[m[1]] + m[2]
-    converted = REF.sub(replace, text) if syntax == "natural" else text
+def delivery(text, job, syntax, mode=None):
+    if syntax == "at" or not job["slots"]:
+        check(not re.search(r'“[^”]*@(?:图片|视频|音频)\d+', text), "台词内含素材号，须人工拆分")
+        check(not re.search(r'(?<!@)(?<!片)(?:图|视频|音频)\d+', text), "正文混有自然编号，先核对")
+    converted = numbered(text,job["slots"],syntax,mode)
+    labels = slot_names(job["slots"],syntax,mode)
     order = {}
-    for kind, alias in media.items():
-        tags = sorted((t for t in job["slots"] if t.startswith("@"+kind)),
-                      key=lambda t: int(t[1+len(kind):]))
+    for kind in ("图片","视频","音频"):
+        tags = sorted((t for t in labels if t.startswith("@"+kind)), key=lambda t: int(t[1+len(kind):]))
         if tags:
-            order[kind] = [{"label": alias+str(i) if syntax == "natural" else t, "asset": job["need"][t]}
-                           for i, t in enumerate(tags, 1)]
+            order[kind] = [{"label":labels[t],"asset":job["need"][t]} for t in tags]
+    for label,tag in source_audio(text,job["slots"],syntax,mode).items():
+        next(row for row in order["视频"] if row["label"]==labels[tag])["source_audio"]=label
     return converted, order
 
 
@@ -46,10 +46,12 @@ def limits(profile, text, order, seconds):
     if profile["mode"] in ("reference","references") and not any(counts[:2]) and not (
             profile.get("audio_only_reference") and counts[2]):
         issues.append("参考模式缺主体参考，核对文生或纯音色模式")
-    if profile["mode"] in ("frames", "text","first","ends") and any(counts):
+    if profile["mode"] in ("edit","extend") and not counts[1]:
+        issues.append("编辑或延长需要源视频")
+    if profile["mode"] in ("frames", "text","first","last","ends","keyframes") and any(counts):
         issues.append("改写为场景端点或纯文字，不能直接沿用参考绑定")
-    if profile["mode"] in ("frames","first","ends") and not any(counts):
-        issues.append("需另核实际首帧或首尾帧")
+    if profile["mode"] in ("frames","first","last","ends","keyframes") and not any(counts):
+        issues.append("需另核实际首尾或定时关键帧")
     if counts[0] < profile.get("min_images", 0):
         issues.append("缺入口所需图片")
     for k, count, cap in zip(("图","视频","音频"), counts, profile["limits"]):
@@ -69,7 +71,8 @@ def review(text, record, windows):
     plan = allocate(**req)
     check(len(plan) == 1 and plan == record.get("result", plan), "排时已变化或非独立单段")
     part = plan[0]
-    shots = list(RANGE.finditer(text.split("【逐镜演绎】", 1)[1]))
+    body=text.split("【逐镜演绎】",1)[-1].split("【全局约束】")[0]
+    shots=list(RANGE.finditer(timed_action(body,part["seconds"])))
     check(len(shots) == len(req["beats"]), "仅适用一镜行对应一个排时节拍")
     check(isinstance(windows, dict) and set(windows) <= {str(i+1) for i in range(len(shots))},
           "窗口序号不在本段")
@@ -116,8 +119,8 @@ def main():
     profile = load(args.profile) if args.profile else None
     check(not args.preview or args.profile, "预览须指定入口")
     if args.profile:
-        check(isinstance(profile, dict) and profile.get("mode") in ("reference","references","frames","first","ends","text")
-              and profile.get("syntax") in ("natural","at"), "入口模式或编号格式无效")
+        check(isinstance(profile, dict) and profile.get("mode") in ("reference","references","frames","first","last","ends","keyframes","text","edit","extend")
+              and profile.get("syntax") in SYNTAX, "入口模式或编号格式无效")
     data, timing = load(args.bindings), load(args.timing)
     base = args.bindings.resolve().parent
     verify(data, base)
@@ -131,7 +134,7 @@ def main():
         result[name] = review(text, timing[name], windows.get(name, {}))
         if profile:
             key = f"{index:03d}.txt"
-            copies[key], order = delivery(text, j, profile["syntax"])
+            copies[key], order = delivery(text, j, profile["syntax"],profile["mode"])
             result[name]["risks"].extend(limits(profile, copies[key], order, result[name]["seconds"]))
             if not result[name]["risks"]:
                 copies[key]=delivery_text(name,copies[key],profile)

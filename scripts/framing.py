@@ -48,7 +48,7 @@ def inside(p, rect=(0,0,1,1)):
     return p is not None and rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]
 
 
-def simulate(doc):
+def simulate(doc, *, sides=None):
     fps = doc["fps"]
     need(type(fps) is int and 1 <= fps <= 120, "采样率限 1–120")
     width,height = vec(doc["format"],2)
@@ -117,7 +117,7 @@ def simulate(doc):
             if isinstance(shot[key],list) and shot[key] and isinstance(shot[key][0],list):
                 for keyframe in shot[key]:
                     frame(keyframe[0])
-    last_side = {}
+    last_side = {} if sides is None else sides
     frames,issues,active = [],[],{}
     start = 0
     for shot in shots:
@@ -182,9 +182,10 @@ def simulate(doc):
                     errors.append(axis+" 轴端重合")
                 elif abs(cross) > 1e-6:
                     side = cross>0
-                    if last_side.get(axis,side)!=side:
+                    axis_key=(axis,*axes[axis])
+                    if last_side.get(axis_key,side)!=side:
                         errors.append(axis+" 换侧，核画内过轴或重建关系")
-                    last_side[axis]=side
+                    last_side[axis_key]=side
             env=None
             if "environment" in doc:
                 import atmosphere
@@ -210,10 +211,10 @@ def simulate(doc):
                     if not inside(uv[key]) or wall not in blocked[key]:
                         errors.append(key+" 必须在画框内被"+wall+"遮挡")
                 for x,y,gap in beat.get("order",[]):
-                    if inside(uv[x]) and inside(uv[y]) and uv[y][0]-uv[x][0] < gap:
+                    if inside(uv[x]) and inside(uv[y]) and uv[y][0]-uv[x][0]+perspective.EPS < gap:
                         errors.append(x+" 与 "+y+" 左右颠倒或间距不足")
                 for top,bottom,gap in beat.get("above",[]):
-                    if inside(uv[top]) and inside(uv[bottom]) and uv[bottom][1]-uv[top][1]+1e-7<gap:
+                    if inside(uv[top]) and inside(uv[bottom]) and uv[bottom][1]-uv[top][1]+perspective.EPS < gap:
                         errors.append(top+" 与 "+bottom+" 上下颠倒或高度差不足")
                 if "contact" in beat:
                     x,y,tol = beat["contact"]
@@ -250,8 +251,11 @@ def main():
         for p in args.files:
             raw=project_io.read(p)
             doc=raw.get("plan",raw)
-            boards=perspective.boards(doc) if "previs" in doc else [doc]
-            reports.extend(simulate(b) for b in boards)
+            if "previs" in doc:
+                history={}
+                reports.extend(perspective.rehearse(doc,b,history) for b in perspective.boards(doc))
+            else:
+                reports.append(simulate(doc))
         if args.out:
             need(args.out.suffix.lower()==".html","请给新的 HTML 路径")
             html=page(reports)

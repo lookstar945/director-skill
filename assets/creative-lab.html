@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>镜头试验室 · 拍法对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#202420;background:#f6f5ef;font:15px/1.67 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(1180px,94%);margin:auto;padding:32px 0 64px}
+header,.pair,.bar,section,.inline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{border-bottom:2px solid #222;padding-bottom:20px}
+.eyebrow,small,.mono{font:600 12px/1.7 Consolas,monospace;letter-spacing:.08em;color:#5c665c}
+h1,h2,h3,p{margin:0}h1{font:700 clamp(27px,4vw,45px)/1.35 "SimSun",serif;letter-spacing:.04em}h2{font-size:28px}h3{font-size:18px}
+button,label.file,input,select{font:inherit;padding:7px 13px;color:inherit;border-radius:5px;border:1px solid #c5c8be;background:#fff;min-width:0}
+button,label.file{cursor:pointer;font-size:14px;white-space:nowrap}button:hover,label.file:hover{border-color:#20664e}button[aria-pressed=true],button.strong{background:#154e40;color:white;border-color:#154e40}
+nav{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:22px auto 26px}nav button{background:transparent;padding:10px 0;font-size:16px}
+nav i{font:12px Consolas,monospace;margin-right:8px;opacity:.75}
+.title p{color:#555}#question{font-size:17px;margin:8px 0 22px}
+.pair{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;align-items:stretch}
+article{background:#fff;border:1px solid #d7dbd1;border-radius:9px;padding:19px;min-width:0;display:flex;flex-direction:column;gap:16px}
+article b{display:inline-block;background:#e6eee8;color:#165342;min-width:32px;text-align:center;border-radius:4px;font:700 21px/32px Georgia}
+article p{line-height:1.9;white-space:pre-wrap;flex:1}
+mark{background:#fcdf9e;border-radius:3px;padding:1px 0}
+.hint{background:#e6ece6;border-radius:6px;padding:16px 19px;margin-top:18px}
+.hint div+div{margin-top:7px}em{font-style:normal;color:#165342;font-weight:bold;margin-right:12px}
+hr{border:0;border-top:1px solid #bdc2b6;margin:25px auto}
+video{display:block;width:100%;max-height:310px;background:#161c19;border-radius:4px}video[hidden]{display:none}
+section{margin:16px 0}section label{flex:1;min-width:140px}section input,section select{width:100%;display:block;margin-top:4px}
+#note{width:100%}#meta{color:#154e40}#status{font-size:14px;color:#165342;min-height:24px}
+#stats{margin-top:15px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+th,td{padding:8px;border-bottom:1px solid #d4d8cf;white-space:nowrap}th{font-weight:500;color:#525e55}
+@media(max-width:760px){nav{grid-template-columns:repeat(4,1fr)}.pair{grid-template-columns:1fr}article{padding:14px}.inline{gap:5px}main{padding-top:16px}}
+</style>
+<main>
+<header><div><div class="eyebrow">CINEMATIC DIRECTOR　/　SHOT STUDIES　01</div><h1>镜头试验室</h1></div>
+<div><span id="count"></span><br><small>本地查看与登记　/　不会发起生成或上传视频</small></div></header>
+<nav aria-label="专项"></nav>
+<div class="bar title"><div><div class="mono" id="meta"></div><h2 id="name"></h2></div><p id="variable"></p></div>
+<p id="question"></p>
+<p id="note-use" hidden></p>
+<div class="pair" id="pair"></div>
+<div class="hint"><div><em>素材</em><span id="asset"></span></div><div><em>返修</em><span id="fix"></span></div></div>
+<hr>
+<div class="bar"><h3>回片记录</h3><div class="inline"><button id="play">两片从头播放</button><button id="export">导出记录</button>
+<label class="file">导入记录<input type="file" accept=".json" id="restore" hidden></label></div></div>
+<p>每次生成单独登记，失败也记。保持同一入口、版本、时长和素材。未实测的项目留空，记录只保存在本页，离开前请导出。</p>
+<form id="form">
+<section><label>模型与完整版本<input required id="model" placeholder="填写实际版本"></label>
+<label>入口与模式<input required id="route" placeholder="平台 / 文生 / 分辨率"></label>
+<label>版本<select id="variant"><option>A</option><option>B</option></select></label>
+<label>关键变化<select required id="outcome"><option value="">待复看</option><option>通过</option><option>未通过</option></select></label>
+<label>可剪秒数<input required type="number" min="0" step="0.1" id="usable"></label>
+<label>视觉感受<select id="look"><option value="">未评</option><option>惊艳</option><option>一般</option><option>弱</option></select></label></section>
+<input id="note" placeholder="最早失效的位置、惊喜或下一次只想改的地方">
+<div class="bar" style="margin-top:10px"><div id="status" role="status"></div><div class="inline"><button type="button" id="undo">撤销上一条</button><button class="strong">保存本次结果</button></div></div>
+</form><div id="stats"></div>
+</main>
+<script>
+const studies=__STUDIES__, $=id=>document.getElementById(id);
+const indexLabel=i=>String(i+1).padStart(2,'0');
+$('count').textContent=studies.length+' 项拍法　·　'+studies.length*2+' 条生成词';
+const mk=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
+let active, rows=[],urls=[];
+const statusText=t=>$('status').textContent=t;
+function resetMedia(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[]}
+function render(i){
+ resetMedia();active=studies[i];
+ document.querySelectorAll("nav button").forEach((b,j)=>b.setAttribute("aria-pressed",j===i));
+ $('name').textContent=active.title;$('meta').textContent='STUDY '+indexLabel(i)+'　/　'+active.seconds+' 秒';
+ const tips={'纪实':'这里比较虚构重演的声音时机。实际报道请核对原片同期声，保留原始因果。','静帧':'两版也能直接拿原图排时间线，无需生成视频。','图解':'生成词用于试构图。交付前用可控图层复核数量、比例和单位。','产品':'虚构结构仅供预演。实际功能以实物和验证素材为准。'};
+ $('note-use').textContent=tips[active.key]||'';$('note-use').hidden=!tips[active.key];
+ $('variable').textContent='高亮处只改了「'+active.variable+'」';$('question').textContent=active.judge;
+ $('asset').textContent=active.asset;$('fix').textContent=active.fix;$('pair').replaceChildren();
+ for(const k of ['A','B']){
+   let p=active.prompts[k], cue=active.cues[k],at=p.indexOf(cue);
+   const card=mk('article',''),bar=mk('div',''),actions=mk('div',''),copy=mk('button','复制提示词'),file=mk('label','载入回片'),pick=document.createElement('input'),body=mk('p',''),v=document.createElement('video');
+   bar.className='bar';actions.className='inline';pick.type='file';pick.accept='video/*';pick.hidden=true;file.className='file';file.append(pick);
+   v.controls=true;v.muted=true;v.playsInline=true;v.hidden=true;
+   pick.onchange=()=>{if(!pick.files.length)return;const u=URL.createObjectURL(pick.files[0]);if(v.src)URL.revokeObjectURL(v.src);urls.push(u);v.src=u;v.hidden=false};
+   body.append(p.slice(0,at),mk('mark',cue),p.slice(at+cue.length));
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(p);copy.textContent='已复制'}catch{let r=document.createRange();r.selectNodeContents(body);let sel=getSelection();sel.removeAllRanges();sel.addRange(r);copy.textContent='已选中，请复制'}};
+   actions.append(copy,file);bar.append(mk('b',k),actions);card.append(bar,body,v);$('pair').append(card);
+ }
+ clearResult();$('usable').max=active.seconds;$('variant').value='A';statusText('');stats();
+}
+function clearResult(){for(const k of ['outcome','usable','note','look'])$(k).value=''}
+studies.forEach((s,i)=>{let b=mk('button',s.key);b.prepend(mk('i',indexLabel(i)));b.onclick=()=>{if(active!==s)render(i)};document.querySelector('nav').append(b)});
+$('play').onclick=async()=>{const vids=[...document.querySelectorAll('video')];if(vids.some(v=>v.hidden))return statusText('请先为 A、B 各载入一条本地回片。');
+try{await Promise.all(vids.map(v=>{v.currentTime=0;v.muted=true;return v.play()}));statusText('正在并排静音播放。可用播放器控件分别听声。')}catch{statusText('当前播放器无法读取，请检查视频格式。')}};
+function valid(r){const s=studies.find(t=>t.key===r?.key);return !!s&&typeof r.id==='string'&&typeof r.model==='string'&&r.model.trim()&&typeof r.route==='string'&&r.route.trim()&&['A','B'].includes(r.variant)&&['通过','未通过'].includes(r.outcome)&&['','惊艳','一般','弱'].includes(r.look)&&Number.isFinite(r.usable)&&r.usable>=0&&r.usable<=s.seconds&&typeof r.note==='string'}
+$('form').onsubmit=e=>{e.preventDefault();const r={key:active.key,id:Date.now()+'-'+Math.random().toString(36).slice(2)};
+ for(const id of ['model','route','variant','outcome','look','note'])r[id]=$(id).value.trim();r.usable=Number($('usable').value);
+ if(!valid(r))return statusText('请核对模型、入口和可剪秒数。');rows.push(r);statusText(active.title+' · '+r.variant+' 已登记，共 '+rows.length+' 条。');clearResult();stats()};
+$('undo').onclick=()=>{const i=rows.map(r=>r.key).lastIndexOf(active.key);if(i<0)return statusText('本题无记录。');rows.splice(i,1);statusText('已撤销本题最后一条。');stats()};
+function stats(){
+ let groups=new Map();for(const r of rows.filter(r=>r.key===active.key)){let k=JSON.stringify([r.model,r.route,r.variant]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)}
+ $('stats').replaceChildren();if(!groups.size){$('stats').append(mk('p','本题还没有实拍结果。'));return}
+ const table=mk('table','');function tr(vals,tag){const line=mk('tr','');for(const x of vals)line.append(mk(tag,x));table.append(line)}
+  tr(['模型','入口','版本','关键变化通过 / 总数','平均可剪','惊艳 / 已评'], 'th');
+ for(const [k,g] of groups){const judged=g.filter(r=>r.look);tr([...JSON.parse(k),g.filter(r=>r.outcome==='通过').length+' / '+g.length,(g.reduce((n,r)=>n+r.usable,0)/g.length).toFixed(1)+' 秒',judged.length?judged.filter(r=>r.look==='惊艳').length+' / '+judged.length:'未评'],'td')}$('stats').append(table)
+}
+$('export').onclick=()=>{const a=mk('a','');let u=URL.createObjectURL(new Blob([JSON.stringify({version:1,rows},null,2)],{type:'application/json'}));a.href=u;a.download='镜头试拍记录.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+$('restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(data.version!==1||!Array.isArray(data.rows)||!data.rows.every(valid))throw Error();rows=[...new Map([...data.rows,...rows].map(r=>[r.id,r])).values()];stats();statusText('合并去重后共 '+rows.length+' 条。')}catch{statusText('无法导入，原记录已保留。')}e.target.value=''};
+render(0)
+</script>
+</html>

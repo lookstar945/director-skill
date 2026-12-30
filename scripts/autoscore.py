@@ -1,4 +1,4 @@
-"""Story-first cue selection. Operates on local edit metadata, never obtains recordings."""
+"""Match chart metadata with permitted local recordings. Never fetch audio."""
 import project_io
 import argparse
 from copy import deepcopy
@@ -65,7 +65,7 @@ def shift_cut(edit,request,beats,locked):
     return "保留原剪点"
 
 
-def candidate(track,part,scene,voices,charts,preferred):
+def candidate(track,part,scene,voices,charts,preferred,trend_mode="prefer"):
     start,end=span(scene["window"])
     length=end-start
     x,y=span(part["src"])
@@ -93,7 +93,7 @@ def candidate(track,part,scene,voices,charts,preferred):
     vocal=part.get("kind")
     require(vocal in ("instrumental","singing","spoken"),"须明确纯音乐、演唱或念白")
     if vocal!="instrumental":
-        if vocal not in scene.get("allow",[]) or part.get("meaning_ok") is not True:
+        if vocal not in scene.get("allow",["singing"]) or part.get("meaning_ok") is not True:
             return None
         intervals=part.get("words",[[x,y]])
         require(isinstance(intervals,list) and intervals,"人声区间不完整")
@@ -115,7 +115,16 @@ def candidate(track,part,scene,voices,charts,preferred):
     accents=seconds(scene.get("accents",[]))
     require(all(start<=p<end for p in accents),"次卡点超出范围")
     fit=sum(any(abs(b-p)<=.08 for b in beats) for p in accents)/max(len(accents),1)
-    bonus,evidence=musictrends.popularity(track,charts,preferred)
+    relevant = [d for d in charts if not preferred or d["chart"] in preferred]
+    bonus,evidence=musictrends.popularity(track,relevant,[d["chart"] for d in relevant])
+    if trend_mode=="only" and not evidence:
+        return None
+    if trend_mode=="off":
+        bonus,evidence=0,[]
+    # A verified chart match can outweigh a secondary accent, never a failed
+    # lyric, permission, duration, primary hit or must-have test.
+    elif evidence:
+        bonus+=12
     mood=80*len(target & traits)/len(target)
     score=round(mood+fit*14+bonus,3)
     return dict(asset=track["asset"],title=track["title"],artist=track["artist"],kind=vocal,
@@ -179,6 +188,8 @@ def propose(edit,brief,library,snapshot=None,now=None):
     snapshot["warnings"]+=prior_warnings
     charts=snapshot["charts"]
     preferred=brief.get("charts",[])
+    trend_mode=brief.get("trend_mode","prefer")
+    require(trend_mode in ("prefer","only","off"),"trend_mode 选 prefer、only 或 off")
     quiet=list(map(span,edit.get("no_score",[])))
     locked=list(map(span,brief.get("lock",[])))+quiet
     trial=deepcopy(edit)
@@ -199,23 +210,27 @@ def propose(edit,brief,library,snapshot=None,now=None):
         require(last<=start and end<=total+1e-6,"配乐窗口须按序且不可相叠")
         last=end
         row=dict(window=[start,end],options=[])
+        if "hit" in scene:
+            row["hit"]=number(scene["hit"])
+            require(start<=row["hit"]<end,"卡点超出音乐窗口")
         report.append(row)
         if any(overlaps([start,end],p) for p in quiet):
             row["note"]="保留静默，请另选入点"
             continue
         for t in library:
-            if not (t.get("authorized") is True and t.get("cleared") is True and label(t.get("rights"))
+            if not (t.get("origin","existing")=="existing" and t.get("authorized") is True
+                    and t.get("cleared") is True and label(t.get("rights"))
                     and isinstance(t.get("uses"),list) and brief["use"] in t["uses"]):
                 continue
             if scene.get("only") and t["asset"]!=scene["only"]:
                 continue
             for part in t.get("parts",[]):
-                c=candidate(t,part,scene,speech,charts,preferred)
+                c=candidate(t,part,scene,speech,charts,preferred,trend_mode)
                 if c:
                     row["options"].append(c)
         row["options"].sort(key=lambda v:(-v["match"],v["asset"],v["src"]))
         if not row["options"]:
-            row["note"]="无符合条件的授权乐段，保持原声"
+            row["note"]="没有匹配的授权在榜版本，保持原声" if trend_mode=="only" else "无符合条件的授权乐段，保持原声"
             continue
     arrangement(report,brief)
     for n,(row,scene) in enumerate(zip(report,brief["scenes"]),1):
@@ -250,7 +265,7 @@ def propose(edit,brief,library,snapshot=None,now=None):
     layout(trial)
     return dict(edit=trial if trial["score"] else deepcopy(edit),review=report,duck_windows=speech,
                 shortlist=[dict(chart=d["chart"],at=d["at"],source=d["source"],top=d["rows"][:5])
-                           for d in charts if not preferred or d["chart"] in preferred],
+                           for d in charts if trend_mode!="off" and (not preferred or d["chart"] in preferred)],
                 adjustments=cuts,warnings=snapshot["warnings"],pending=True)
 
 
@@ -281,7 +296,8 @@ def analyze(base,brief,tracks):
     for t in tracks:
         if t.get("analyze") is not True:
             continue
-        require(t.get("authorized") is True and t.get("cleared") is True and label(t.get("rights"))
+        require(t.get("origin","existing")=="existing" and t.get("authorized") is True
+                and t.get("cleared") is True and label(t.get("rights"))
                 and brief["use"] in t["uses"] and t["kind"]=="instrumental","自动扫段限确认可用的本地纯音乐")
         require(not Path(t["file"]).is_absolute() and ":" not in t["file"] and
                 not t["file"].startswith(("/",chr(92))),"只读本曲库相对文件")

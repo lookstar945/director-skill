@@ -7,7 +7,7 @@ W,H=160,90
 COLS,ROWS=20,10
 
 
-def checklist(data,source):
+def checklist(data,source,story=None):
     import shotmap
     spec=shotmap.resolve(data) if "shotmap" in data else {}
     if not spec and "direction" in data:
@@ -15,6 +15,25 @@ def checklist(data,source):
                             before=b.get("expect",{}),after=b.get("change",{}))
                        for b in data["direction"].get("beats",[]) if "asset" in b]
     rules=dict(spec.get("entity_states",{}))
+    # Add managed beat-level rules even when a separate camera shotmap exists.
+    story=story or {}
+    extra={k:v for k,v in story.get("entity_states",{}).items() if k not in rules}
+    if extra and any(b.get("asset")==source for b in data.get("direction",{}).get("beats",[])):
+        rules.update(extra)
+        mapped={b["id"]:b["asset"] for b in data.get("direction",{}).get("beats",[])}
+        shots=[]
+        for s in spec.get("shots",[]):
+            row=dict(s)
+            for field in ("before","after"):
+                row[field]={k:v for k,v in s.get(field,{}).items() if k not in extra}
+            shots.append(row)
+        for b in story["spine"]["beats"]:
+            if b["id"] in mapped:
+                shots.append(dict(id=b["id"],job=mapped[b["id"]],lane=b.get("lane",""),
+                                  entity_hidden=b.get("entity_hidden",{}),cause=b.get("cause"),
+                                  before={k:v for k,v in b.get("expect",{}).items() if k in extra},
+                                  after={k:v for k,v in b.get("change",{}).items() if k in extra}))
+        spec={**spec,"shots":shots}
     for scene,rule in spec.get("scene_states",{}).items():
         rules[rule["key"]]=dict(rule,subject=scene,role="scene")
     for scene,layout in spec.get("layouts",{}).items():
@@ -127,7 +146,7 @@ def scout(path,window,times,cuts,pr,source):
         ids.update([v["old"]["n"],v["new"]["n"],v["n"]-1,v["n"]])
     for i in cuts[:6]:
         ids.update((i-1,i))
-    scans.update(source=source,revision=pr.db["revision"],checks=checklist(pr.data,source),
+    scans.update(source=source,revision=pr.db["revision"],checks=checklist(pr.data,source,pr.db.get("workflow",{}).get("decisions",{}).get("story")),
                  cuts=len(cuts),review_only=True)
     return scans,ids
 

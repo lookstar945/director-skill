@@ -12,6 +12,7 @@ import editfx
 import promptcheck
 import providers
 import roughcut
+import speech_direction
 from roughcut import require, number, label, span
 
 MEDIA = {"image":"图片","video":"视频","voice":"音频","music":"音频"}
@@ -54,7 +55,7 @@ def fit(cost, cap):
     return wanted if wanted<=maximum+1e-6 else None
 
 
-def delivery_text(name, text, cap):
+def delivery_text(name, text, cap, *, refs=None):
     """Keep all scene content. Only strip the four internal headings on explicit request."""
     fmt=cap.get("prompt_format","standard")
     require(fmt in ("standard","plain"),name+" 未知正文格式")
@@ -62,11 +63,14 @@ def delivery_text(name, text, cap):
         limit=cap["max_shots"]
         require(type(limit) is int and limit>0,name+" 镜数限制无效")
         body=text.split("【逐镜演绎】")[-1].split("【全局约束】")[0]
-        require(max(1,len(promptcheck.SHOT.findall(body)))<=limit,
+        require(len(list(promptcheck.shot_bodies(body)))<=limit,
                 name+" 超出入口允许镜数，需换成连续视点或重排")
     if fmt=="plain":
         text=promptcheck.HEADER.sub("",text).strip()
-    for key,size in (("chars",len(text)),("prompt_bytes",len(text.encode("utf-8")))):
+    if providers.TRACK_SLOT.search(text):
+        require(cap.get("driver")=="agent" and refs is not None,name+" 同步原声需要已绑定的宿主入口")
+    counted = providers.wire_prompt(cap,text,refs) if refs is not None and cap.get("driver")=="agent" else text
+    for key,size in (("chars",len(counted)),("prompt_bytes",len(counted.encode("utf-8")))):
         if cap.get(key) is not None:
             limit=cap[key]
             require(type(limit) is int and limit>0,name+" 正文限制无效 "+key)
@@ -176,6 +180,21 @@ def validate_image(name, job, jobs, prop_default="single", *, inputs=None):
         job["prompt"]="场景全局总览，明确出入口、地标、动线和主光方向。"+job["prompt"]
 
 
+def timed_inputs(name,j,jobs,route):
+    refs,times=j.get("refs"),j.get("frame_times")
+    require(route.get("driver")=="agent" and isinstance(refs,dict) and refs
+            and isinstance(times,dict) and refs.keys()==times.keys(),
+            name+" 定时关键帧限已核实的 agent，frame_times 须对应每张图")
+    prev=-1
+    for n in range(1,len(refs)+1):
+        key="@图片"+str(n)
+        item=jobs.get(refs.get(key),{}) if label(refs.get(key)) else {}
+        require(item.get("kind")=="image" and item.get("role")=="frame",name+" 只能按号绑定实景帧 "+key)
+        at=number(times[key])
+        require(0<=at<=number(j["seconds"]) and at>prev,name+" 关键帧须按编号在生成时长内严格递增")
+        prev=at
+
+
 def plan_defaults(source, previous=None):
     """An unmarked stored v1 used three views. New projects default to single."""
     if "prop_default" in source:
@@ -183,7 +202,7 @@ def plan_defaults(source, previous=None):
     return dict(source,prop_default=previous.get("prop_default","three") if previous is not None else "single")
 
 
-def compile_plan(source, profiles, *, performance=None, records=None):
+def compile_plan(source, profiles, *, performance=None, records=None, workflow=None):
     import flow
     data=deepcopy(source)
     # Derived reports belong to this compilation only. Keep the saved source intact.
@@ -210,6 +229,13 @@ def compile_plan(source, profiles, *, performance=None, records=None):
         if job.get("kind")=="image":
             require("{{" not in text and "}}" not in text,"未解析图片变量")
         job["prompt"]=text
+    # Establish time roles before deriving any wait or shared-frame edge.
+    for name,j in jobs.items():
+        route=profiles.get(j.get("route"),{})
+        if route.get("mode")=="keyframes" and j.get("kind")=="video" and "file" not in j:
+            timed_inputs(name,j,jobs,route)
+        else:
+            require("frame_times" not in j,name+" 只有 keyframes 入口能接收 frame_times")
     import handoffplan
     data["_handoffs"]=[]
     if "layouts" in data.get("shotmap",{}):
@@ -285,7 +311,10 @@ def compile_plan(source, profiles, *, performance=None, records=None):
             continue
         p=profiles[j["route"]]
         require(p["driver"] in ("fal","queue","agent"), "未知入口")
-        require(len(refs)==len(set(refs.values())),name+" 重复绑定同一素材")
+        # One source frame may fill two distinct temporal slots, never two reference slots.
+        shared=(j["kind"]=="video" and p.get("mode")=="ends" and "@图片1" in refs
+                and refs["@图片1"]==refs.get("@图片2"))
+        require(len(refs)==len(set(refs.values()))+int(shared),name+" 重复绑定同一素材")
         for medium,limit in (("图片","images"),("音频","audio"),("视频","video")):
             tags={k for k,v in refs.items() if MEDIA[jobs[v]["kind"]]==medium}
             require(tags=={"@"+medium+str(i+1) for i in range(len(tags))} and
@@ -302,12 +331,18 @@ def compile_plan(source, profiles, *, performance=None, records=None):
             if digest([previous,p,None])==rec.get("signature"):
                 j["prompt"]=previous["prompt"]
         providers.validate(p,j)
+        if j["kind"] == "image" and "@" in j["prompt"]:
+            missing = {m[0] for m in promptcheck.REF.finditer(j["prompt"])} - refs.keys()
+            require(not missing or rec.get("signature") == digest([j,p,None]),
+                    name+" 制图提示引用了未绑定的附件 "+" ".join(sorted(missing)))
         if j["kind"]!="video":
             continue
         mode=j["mode"]=p["mode"]
-        require(mode in ("text","first","ends","reference","edit","extend"),"入口模式无效")
-        if mode in ("first","ends"):
-            require(len([t for t in refs if t.startswith("@图片")])==(1 if mode=="first" else 2),
+        require(mode in ("text","first","last","ends","keyframes","reference","edit","extend"),"入口模式无效")
+        if mode=="last":
+            require(p["driver"]=="agent" and set(refs)=={"@图片1"},name+" 单尾帧限已核实的 agent 入口，只传一张尾帧")
+        if mode in ("first","last","ends"):
+            require(len([t for t in refs if t.startswith("@图片")])==(2 if mode=="ends" else 1),
                     name+" 首尾帧模式图片槽数量不符")
             for i in range(1,3 if mode=="ends" else 2):
                 require(jobs[refs["@图片"+str(i)]]["role"]=="frame",name+" 首尾须用实景画面")
@@ -336,9 +371,16 @@ def compile_plan(source, profiles, *, performance=None, records=None):
         j["spans"]=group["spans"]
         # Build only model-facing text. Director notes never go to the transport.
         s=j["prompt"]
+        inline=p.get("prompt_format")=="plain" and not promptcheck.HEADER.search(s)
+        if inline:
+            # Reuse the same quote, shot and lock checks. The source stays untouched.
+            s="【逐镜演绎】\n"+s
         speakers=set()
         offset=s.find("【逐镜演绎】")+len("【逐镜演绎】")
+        h3=p.get("driver")=="agent" and p.get("syntax")=="h3"
         for b in beats:
+            if "voice_src" in b:
+                speech_direction.voice_slice(b,jobs.get(b.get("voice"),{}))
             require("echo_of" not in b or b.get("voice"), name+" 回响缺独立声音")
             if b.get("line"):
                 who=b.get("speaker")
@@ -354,6 +396,9 @@ def compile_plan(source, profiles, *, performance=None, records=None):
                 if who not in speakers:
                     token="{{voice:"+who+"}}"
                     require(s.count(token)==1 and label(book[who]["tone"]),name+" 每段声线只绑定一次 "+who)
+                    if h3 and s.index(token)>next_offset:
+                        # A summary may mention the words before the speaker is introduced.
+                        next_offset=s.find(b["line"],s.index(token)+len(token))
                     require(s.index(token)<next_offset,name+" 声线须在该角色首句前")
                     s=s.replace(token,book[who]["tone"])
                     offset+=len(book[who]["tone"])-len(token)
@@ -382,34 +427,44 @@ def compile_plan(source, profiles, *, performance=None, records=None):
                 separate.append(phrase)
         checks=Namespace(seconds=j["seconds"],separate=separate,chars=None,
                          images=p.get("images",0),audio=p.get("audio",0),video=p.get("video",0))
-        errors=promptcheck.inspect(s,checks,j["seconds"])
+        checks.plain=inline
+        errors=promptcheck.inspect(s.split("\n",1)[1] if inline else s,checks,j["seconds"])
         require(not errors,name+" "+"，".join(errors))
+        if "coverage" in j:
+            import shot_read
+            body=s.split("【逐镜演绎】")[-1].split("【全局约束】")[0]
+            j["spans"]=shot_read.schedule(name,j,body,time_cost)
         require(set(refs)=={"@"+a+b for a,b in promptcheck.REF.findall(s)}
                 and (refs or "【参考素材】" not in s),name+" 槽位与正文不一致")
         if performance is not None:
             performance[name]=s.split("【逐镜演绎】")[-1].split("【全局约束】")[0]
-        compiled_text[name]=delivery_text(name,s,p)
+        compiled_text[name]=delivery_text(name,s,p,refs=refs)
     order=list(TopologicalSorter(graph).static_order())
     handoffplan.check_graph(data,graph,order)
     if "edit" in data:
         spec=timeline(data,None)
         rows,*_=roughcut.plan(spec,Path.cwd(),False)
-        voice_items=spec.get("voices",[])
+        runs=speech_direction.check_runs(workflow,jobs,spec)
+        voice_items=[item for item in spec.get("voices",[])
+                     if item["asset"] not in runs or item.get("intentional_echo") is not True]
         for clip,row in zip(spec["clips"],rows):
             j=jobs[clip["asset"]]
             if "file" in j:
                 continue
-            require(row["sound_out"]<=j["seconds"]+1e-6,clip["id"]+" 声桥超出生成段时长")
+            length = cut_length(data, clip["asset"], None)
+            require(row["sound_out"]<=length+1e-6,clip["id"]+" 声桥超出生成段时长")
             used_spans=spec.get("observed_spans",{}).get(clip["asset"],j["spans"])
             for b,(start,end) in zip(j["beats"],used_spans):
                 if b.get("voice") and min(end,row["src_out"])>max(start,row["src_in"]):
                     offset=row["dst_in"]-row["src_in"]
                     left=offset+max(start,row["src_in"])
                     right=offset+min(end,row["src_out"])
+                    if "voice_src" in b:
+                        speech_direction.check_slice(b,voice_items,left,right)
                     require(any(item["asset"]==b["voice"] and
                                 item["at"]<right-1e-6 and item["at"]+item["src"][1]-item["src"][0]>left+1e-6
                                 for item in voice_items),clip["id"]+" 配音缺失或未落在对应镜头")
-        for item in voice_items:
+        for item in spec.get("voices",[]):
             v=jobs[item["asset"]]
             phrase=v.get("prompt",v.get("transcript"))
             if not phrase or item["track"] not in ("inner","narration"):
@@ -441,10 +496,24 @@ def compile_plan(source, profiles, *, performance=None, records=None):
         import shotmap
         bodies=shotmap.validate(data)
     for key,text in compiled_text.items():
+        j = jobs[key]
+        j["prompt"] = text
+        profile = profiles[j["route"]]
+        # Old receipts must stay readable. Recheck the wire version before any new dispatch.
+        saved = (records or {}).get(key, {}).get("signature")
+        if saved and saved==digest([j,profile,None]):
+            delivered=text
+        else:
+            speech_direction.check_h3(key,j,jobs,profile)
+            delivered=providers.wire_prompt(profile,text,j["refs"])
+        if delivered != text:
+            for beat in j["beats"]:
+                if beat.get("line"):
+                    require(beat["line"] in delivered, key+" 转换参考编号后丢失台词原句")
         for lock in data.get("locks",[]):
-            if lock["asset"]==key:
-                require(lock["text"] in text,key+" 移除栏目后锁定内容缺失")
-        jobs[key]["prompt"]=text
+            if lock["asset"] == key:
+                require(lock["text"] in text, key+" 移除栏目后锁定内容缺失")
+                require(lock["text"] in delivered, key+" 转换参考编号后丢失锁定原文")
     if "dimensions" in data:
         dimensions.validate(data,sizing)
     if "treatment" in data:
@@ -487,6 +556,20 @@ def tracks(spec):
     return spec["clips"]+spec.get("voices",[])+editfx.music_items(spec)
 
 
+def cut_length(data, key, records):
+    # Extending changes the possible source clock, never the original order.
+    job = data["jobs"][key]
+    measured = data["edit"].get("observed_returns", {}).get(key)
+    if job.get("mode") != "extend" or not measured:
+        return job["seconds"]
+    duration = number(measured["duration"])
+    if records is not None:
+        record = records[key]
+        require(record.get("phase") == "approved" and record.get("sha256") == measured["sha256"]
+                and record.get("duration") == duration, key+" 延长回片已变，须重新量取剪点")
+    return duration
+
+
 def timeline(data,records):
     spec=deepcopy(data["edit"])
     jobs=data["jobs"]
@@ -524,7 +607,8 @@ def timeline(data,records):
                 require(item.get("origin")=="ai" and spec.get("music_mode") in ("ai","mixed"),"未指定 AI 配乐")
             if kind!="video" or "file" in j:
                 continue
-            require(b<=j["seconds"],key+" 采用区间超出源长")
+            length = cut_length(data, key, records)
+            require(b<=length,key+" 采用区间超出源长")
             # The native cut can reach into a neighbouring take's picture time.
             sound_a = a + number(item.get("audio_shift",0))
             sound_b = b + (number(group[pos+1].get("audio_shift",0)) if pos+1<len(group) else 0)
@@ -533,7 +617,7 @@ def timeline(data,records):
             last=0
             for n,(beat,pair) in enumerate(zip(j["beats"],spans),1):
                 x,y=span(pair)
-                require(x>=last and y<=j["seconds"],key+" 实测表演顺序或区间错误")
+                require(x>=last and y<=length,key+" 实测表演顺序或区间错误")
                 last=y
                 if min(y,b)-max(a,x)>1e-6 and not beat.get("trimmable"):
                     item.setdefault("keep",[]).append([x,y])

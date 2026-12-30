@@ -61,6 +61,15 @@ class Review(unittest.TestCase):
         self.assertEqual(providers.policy_refusal(x).review,dict(fields=[],categories=[]))
         self.assertIsNone(providers.policy_refusal(dict(inputs=blocked(),type=[],error="sexual")))
 
+    def test_moderation_details_whitelist(self):
+        row=dict(error=dict(code="moderation_blocked",moderation_details=dict(
+            moderation_stage="output",categories=["violence","private"],message="private")))
+        self.assertEqual(providers.policy_refusal(row).review,dict(stage="output",fields=[],categories=["violence"]))
+        row["error"]["moderation_details"]["moderation_stage"]="private"
+        self.assertNotIn("stage",providers.policy_refusal(row).review)
+        row["error"]["code"]="timeout"
+        self.assertIsNone(providers.policy_refusal(row))
+
     def test_unclear_order(self):
         for code in [429,500,503]:
             self.send.side_effect=error(code,blocked())

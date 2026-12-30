@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>导演手册 · 从题材到招式</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6f0;color:#162c2b;font:15px/1.7 "Microsoft YaHei UI",system-ui,sans-serif}main{max-width:1440px;padding:2.7vw 4vw;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1,h2{font-family:"Songti SC",SimSun,serif}h1{font-size:clamp(29px,4vw,48px);letter-spacing:-1px}h2{font-size:30px}h3{margin:17px 0 3px;font-size:14px;color:#a24024}p{white-space:pre-wrap;overflow-wrap:anywhere}.tag,small{font-size:12px;letter-spacing:1px;color:#576965}.tag{color:#9e4126;font-weight:bold;letter-spacing:2px}button,input,textarea{font:inherit;color:inherit;background:transparent;border:1px solid #c7d0c7;border-radius:7px;padding:7px 12px}button{cursor:pointer;line-height:1.5}button:hover{border-color:#bb5331;background:#f7e6d8}button[aria-pressed=true],button.cta{background:#15433d;color:#fff;border-color:#15433d}input{min-width:265px;background:white}nav,#list,#examples,#bar,#chosen{display:flex;gap:7px;flex-wrap:wrap}nav{margin-top:22px;border-top:1px solid #bdc9be;padding-top:17px}nav button{font-weight:bold;padding:9px 18px}#list{align-content:start;max-height:440px;overflow:auto;padding:4px 6px 14px 0}#list b{flex-basis:100%;font-size:13px;margin:8px 0 0;color:#576965}#list button{font-size:14px;border-radius:20px}.spread{display:grid;grid-template-columns:minmax(270px,0.95fr) minmax(310px,1.4fr);gap:3vw;margin:19px 0 25px}.card{position:relative;background:#fffef9;border-top:4px solid #b65331;padding:20px 28px;box-shadow:0 5px 25px #1c44350b;border-radius:0 0 10px 10px}#bar,#examples{margin-top:14px}#block a{color:#10665a;font-size:13px;margin:10px 12px 0 0;display:inline-block}#block .quote{background:#eff3eb;padding:14px 16px;border-radius:8px;margin:10px 0}footer{padding:20px 26px;background:#163931;color:#eef3e6;border-radius:10px}footer small{color:#c1d8cb}#chosen{margin:10px 0}footer button{border-color:#78998b;font-size:14px}footer button:hover{color:#172f2b}footer .light{background:#f5c494;color:#163931;border-color:#f5c494}textarea{width:100%;resize:vertical;background:#102d27;color:#eef3e6;border-color:#54756a;margin:8px 0 4px;font-size:14px}#status{margin-left:8px}#examples button{font-size:13px}button:focus-visible{outline:3px solid #c4772d;outline-offset:2px}
+@media(max-width:760px){.spread{grid-template-columns:1fr;gap:12px}#list{max-height:180px}.card,footer{padding:16px}nav button{padding:7px 10px;font-size:14px}input{width:100%}main{padding:16px}}
+</style>
+<main>
+<header><div><div class="tag">CINEMATIC DIRECTOR　 /　导演手册</div><h1>从题材到招式</h1></div>
+<input id="search" autocomplete="off" placeholder="搜全部 · 黏土 / 剑阵 / GIF / 可灵" aria-label="在全部条目中查找"></header>
+<nav id="tabs" aria-label="类别"></nav>
+<section class="spread">
+<div><div id="list"></div><small id="hint"></small></div>
+<article class="card"><small id="path"></small><h2 id="heading"></h2><div id="block"></div><div id="bar"></div></article>
+</section>
+<footer>
+<b>把选中的做法交给导演</b>　<small>可组合多种题材。自拟设定直接改下方文字，切换条目不会下单。</small>
+<div id="chosen"></div>
+<textarea rows="4" id="brief" aria-label="可编辑的导演委托"></textarea>
+<button class="light" id="copy">复制委托</button> <button id="clear">清空选择</button> <small id="status" role="status"></small>
+</footer>
+</main>
+<script>
+const data=__ATLAS__;
+const $=id=>document.getElementById(id),titles={genre:'题材',form:'片型',style:'画风',fx:'招式',model:'模型对照'};
+const labels={genre:['观众的期待','镜头怎样兑现'],form:['从哪里起笔','排镜与剪辑'],style:['素材怎么画','材质怎么动'],fx:['成立条件','关键镜头','破解或余波']};
+const aliases={Seedance:'即梦',Kling:'可灵',Wan:'万相 通义万相',HappyWan:'欢乐万相','MiniMax H3':'海螺',Runway:'Gen4.5'};
+let tab='fx',current=['fx','影缚术'],picked=[['genre','喜剧'],['form','GIF动图'],['style','黏土定格'],['fx','影缚术']],mode='text';
+const node=(type,host,t,cls)=>{const n=document.createElement(type);n.textContent=t;if(cls)n.className=cls;host.appendChild(n);return n};
+function btn(host,t,fn,pressed=false){const b=node('button',host,t);b.onclick=fn;b.setAttribute('aria-pressed',String(pressed));return b}
+function clean(s){return s.toLowerCase().replace(/[\s_-]/g,'').replace(/粘/g,'黏')}
+function draw(){
+ const q=clean($('search').value);
+ $('tabs').replaceChildren();$('list').replaceChildren();
+ const results=[];
+ for(const [axis,name] of Object.entries(titles)){
+  const entries=Object.entries(data[axis]);
+  btn($('tabs'),name+'　'+entries.length,()=>{tab=axis;$('search').value='';current=[axis,entries[0][0]];$('list').scrollTop=0;draw()},!q&&axis===tab);
+  if(!q&&axis!==tab)continue;
+  for(const [k,c] of entries){
+   const words=(c.names||[k,aliases[k]||'']).concat(c.group||'').join(' ');
+   if(!q||clean(words).includes(q))results.push([axis,k,c.group||name]);
+  }
+ }
+ if(!results.some(([a,k])=>a===current[0]&&k===current[1]))current=results[0]?.slice(0,2)||[];
+ let group='';
+ for(const [a,k,g] of results){
+  if(g!==group){node('b',$('list'),g);group=g}
+  btn($('list'),k,()=>{current=[a,k];draw()},a===current[0]&&k===current[1]);
+ }
+ $('hint').textContent=results.length?'共 '+results.length+' 项　·　点名称看具体做法':'没有匹配，可在下方直接写入新设定。';
+ detail();
+}
+function detail(){
+ const [a,k]=current,block=$('block'),bar=$('bar');block.replaceChildren();bar.replaceChildren();
+ $('path').textContent=titles[a]||'';$('heading').textContent=k||'自拟一个新方向';
+ if(!a)return;
+ const c=data[a][k],line=(t,v)=>{node('h3',block,t);node('p',block,v)};
+ if(a==='model'){
+  const choices=[['text','文生正文',c,'text'],['first','首帧正文',c,'first']];
+  for(const [key,label] of [['last','尾帧正文'],['ends','首尾帧正文'],['reference','全参考正文']]){
+   if(c[key+'_example'])choices.push([key,label,c,key]);
+  }
+  const labels={first:'首帧',last:'尾帧',ends:'首尾帧',keyframes:'定时关键帧',reference:'借动作',edit:'改原片'};
+  for(const row of c.editions||[])for(const [key,name] of Object.entries(labels)){
+   if(row[key+'_example'])choices.push([row.edition+key,row.edition+' · '+name,row,key]);
+  }
+  const [selected,,book,part]=choices.find(([key])=>mode===key)||choices[0];mode=selected;
+  line('同一事件 · 翻伞立瓦墙',part==='reference'&&book.reference_base||book.base);
+  const box=node('div',block,'');box.id='examples';
+  for(const [m,n] of choices)btn(box,n,()=>{mode=m;detail()},mode===m);
+  if(part==='first')node('p',block,'假设黑伞已撑开，拇指抵住伞扣，瓦兽蹲在檐上。');
+  if(part==='last')node('p',block,'只给兽爪压住瓦墙、正中一排瓦沉下去的尾图。');
+  if(book[part])node('small',block,book[part]);
+  node('p',block,book[part+'_example']||book.example,'quote');
+  if(book===c)line('换素材时',c.extra);
+  line('复看重点',book.review||c.review);
+  for(const [title,url] of [['写法依据',book[part+'_source']||book.source],['全参考规范',book.reference_source]]){
+   if(!url||!url.startsWith('https://'))continue;
+   const l=node('a',block,title+' ↗');l.href=url;l.target='_blank';l.rel='noreferrer';
+  }
+  node('p',block,'示例用于比较写法，切换题材不会改动示例。正文由导演按真实素材重写。','tag');
+ }else{
+  $('path').textContent+=(c.group?'　/　'+c.group:'')+'　　 '+c.names.slice(1).join(' · ');
+  labels[a].forEach((title,i)=>line(title,[c.setup,c.move,c.after][i]));
+ }
+ const found=picked.some(([x,y])=>a===x&&k===y);
+ btn(bar,found?'从委托中移除':'加入委托　＋',()=>{if(found)remove(a,k);else{picked.push([a,k]);compose();detail()}},!found);
+}
+function remove(a,k){picked=picked.filter(([x,y])=>a!==x||k!==y);compose();detail()}
+function compose(){
+ $('chosen').replaceChildren();$('status').textContent='';
+ for(const [a,k] of picked)btn($('chosen'),k+'　×',()=>remove(a,k));
+ const by=a=>picked.filter(([x])=>x===a).map(([,k])=>k);
+ const head=['genre','form','style','fx'].filter(a=>by(a).length).map(a=>titles[a]+'用'+by(a).join('和')).join('，');
+ const models=by('model'),loop=by('form').some(k=>['GIF动图','无缝循环'].includes(k));
+ $('brief').value='请用 $cinematic-director '+(head?'创作一段视频，'+head+'。':'根据我的设定创作一段视频。')+(by('fx').length?'让人能看懂能力怎么改变局面、怎样被反制或留下后果。':'')+(loop?'静音也能看懂，给出可执行的首尾接法。':'')+(models.length?'按'+models.join('、')+'的实际输入'+(models.length>1?'分别':'')+'写正文。':'')+'给关键素材、分镜和可直接用的提示词。';
+}
+$('search').oninput=()=>{$('list').scrollTop=0;draw()};
+$('clear').onclick=()=>{picked=[];compose();detail()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('brief').value);$('status').textContent='已复制'}catch(e){$('brief').select();$('status').textContent='已选中文字，按 Ctrl+C 复制'}};
+draw();compose();
+</script>
+</html>

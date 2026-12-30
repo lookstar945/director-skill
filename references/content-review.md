@@ -14,7 +14,11 @@
 
 **不靠暗号改写。** 不做谐音、编码、错拼、翻译规避、拆分重组、虚假年龄或虚构用途。遮住画面但仍要求生成同一露骨动作也不成立。把改动落到实际情节呈现、机位、动作、听觉和最终剪辑。原本就是普通内容时，避免无根据删改。只提交成稿，改动说明留在外部。
 
+宿主明确返回内容拒绝，且确认没有在途任务时，已领取的 claimed 用 reconcile_order 或 resolve 交 no_order=true、content_declined=true 及不含隐私的简短依据。普通审美退回仍用 review。对接的服务若返回 [OpenAI 图像 API](https://developers.openai.com/api/docs/guides/image-generation) 同型结构，可记录 moderation_blocked 及已有的 input 或 output 阶段。缺字段留未知。原版不可 reset，工程会核对已归档拒绝中的相同请求和附件摘要。内容是否实质改变仍须人工核实。
+
 ## 五项分开判断
+
+强度标注只说明希望达到的程度。先用[感官设计](sensory-design.md)选具体看点、反证与媒介，尤其区分造型识别和剧情效果。未被拒的正常创作不套用拒绝后的降级方案。
 
 五项按具体事件启用，适用于任何视频类别、画风、素材与分镜。不要把暴力绑定动作片、血腥绑定恐怖片或吸引力绑定爱情片。跨题材先保留故事中谁主动、发生了什么、后果是否可见，再按媒介重写光影、表演、构图与运动。静帧只判断可见瞬间，视频另看时序、声音、时长及接镜。参考 [ZenStory 分镜模板](https://github.com/zenstory-ai/drama-skills/blob/main/docs/short-drama-storyboard-script-template.md) 的起止事实与动作核对。
 

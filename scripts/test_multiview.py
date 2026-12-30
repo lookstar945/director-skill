@@ -79,6 +79,28 @@ class Gate(unittest.TestCase):
         r=framing.simulate(next(perspective.boards(self.p)))
         self.assertTrue(any("路径穿入石屏" in i["reason"] for i in r["issues"]))
 
+    def test_shared_axis_across_split_previs(self):
+        self.doc.pop("survey")
+        self.doc["axes"]={"守望":["东灯灯芯","守门人"]}
+        for cam in self.cams[:2]:
+            cam["axis"]="守望"
+        after=deepcopy(self.doc)
+        after["shots"]=after["shots"][1:]
+        for cam in after["shots"]:
+            cam["end"]-=5
+        after["beats"]=after["beats"][2:]
+        for beat in after["beats"]:
+            beat["span"]=[t-5 for t in beat["span"]]
+        after["points"]["信使"]=self.doc["points"]["信使"][-1][1:]
+        self.doc["shots"]=self.cams[:1]
+        self.doc["beats"]=self.doc["beats"][:2]
+        self.doc["points"]["信使"][-1][0]=5
+        self.p["previs"].insert(0,after)
+        with self.assertRaisesRegex(ValueError,"换侧"):
+            self.check()
+        after["axes"]["守望"][0]="信使"
+        self.check()
+
     def test_no_silent_relocation(self):
         second=deepcopy(self.doc)
         second["shots"]=second["shots"][-1:]

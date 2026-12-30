@@ -22,19 +22,20 @@ def draft(card, mode=None, native=True):
     if not isinstance(frames, list) or len(frames) > 2 or len(set(frames)) != len(frames):
         raise ValueError("本例限单镜的不同首尾帧")
     mode = modes[len(frames)] if mode is None else mode
-    count = modes.index(mode)
+    count = 1 if mode=="last" else modes.index(mode)
     if count > len(frames):
         raise ValueError("缺实际参考图，改选首帧或纯文字")
     jobs, refs, lines, audio = {}, {}, [], []
     if count:
         lines.append("【参考素材】")
-    for i, name in enumerate(frames[:count]):
+    for i, name in enumerate(frames[-1:] if mode=="last" else frames[:count]):
+        side = 1 if mode=="last" else i
         if Path(line(name)).name != name or "/" in name or "\\" in name or name in (".",".."):
             raise ValueError("只填 inputs 内的文件名")
-        ref, key = f"@图片{i+1}", ("start", "finish")[i]
+        ref, key = f"@图片{i+1}", ("start", "finish")[side]
         jobs[key] = dict(kind="image", role="frame", file="inputs/"+name)
         refs[ref] = key
-        lines.append(ref + (" 起幅构图及初态。", " 落幅构图及终态。")[i])
+        lines.append(ref + (" 起幅构图及初态。", " 落幅构图及终态。")[side])
     seen, t, actions = set(), 0, []
     for beat in card["beats"]:
         stop, act, sound, *rest = beat
@@ -69,7 +70,7 @@ def draft(card, mode=None, native=True):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("cards", type=Path)
-    ap.add_argument("--mode", choices=["text","first","ends"])
+    ap.add_argument("--mode", choices=["text","first","last","ends"])
     ap.add_argument("--silent", action="store_true")
     args = ap.parse_args()
     cards = project_io.read(args.cards)

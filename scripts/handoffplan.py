@@ -1,5 +1,6 @@
 """Coordinate asset handoffs without turning an edit list into a render queue."""
 from collections import defaultdict
+from promptcheck import frame_bounds, entry_slots
 from roughcut import label, require
 
 
@@ -32,7 +33,7 @@ def bind(data,profiles,hard):
                 and label(base) and base in jobs and jobs[base]["kind"]=="image" and base!=target,
                 target+" 回片派生需待制阶段占位图与独立母图")
         refs=[e for e in data["_handoffs"] if e["source"]==src and target in e["options"]
-              and target in jobs[e["target"]].get("refs",{}).values()]
+              and target in entry_slots(jobs[e["target"]],profiles[jobs[e["target"]]["route"]]["mode"]).values()]
         require(refs,target+" 未绑定此来源变化后的阶段素材")
         require(label(settings.get("route")),target+" 缺派生入口")
         cap=profiles.get(settings["route"],{})
@@ -78,9 +79,9 @@ def bind(data,profiles,hard):
         a,b=jobs[prior],jobs[target]
         require(prior not in hard[target] and prior not in b.get("refs",{}).values(),
                 target+" 共帧不能解除显式、环境或素材依赖")
-        require(profiles[a["route"]]["mode"]=="ends" and
-                profiles[b["route"]]["mode"] in ("first","ends") and
-                a.get("refs",{}).get("@图片2")==b.get("refs",{}).get("@图片1")==frame
+        end=frame_bounds(a,profiles[a["route"]]["mode"])[1]
+        start=frame_bounds(b,profiles[b["route"]]["mode"])[0]
+        require(end and start and a.get("refs",{}).get(end)==b.get("refs",{}).get(start)==frame
                 and jobs[frame].get("role")=="frame",target+" 必须同一张上镜尾帧与下镜首帧")
         b["wait_for"].remove(prior)
         for edge in links:
@@ -123,8 +124,7 @@ def guide(data,graph,order,records=None):
     for edge in data.get("_handoffs",[]):
         before,after=edge["source"],edge["target"]
         dst=jobs[after]
-        slots={s:ref for s,ref in dst["refs"].items() if ref in edge["options"]
-               and not (s=="@图片2" and dst["mode"]=="ends")}
+        slots={s:ref for s,ref in entry_slots(dst,dst["mode"]).items() if ref in edge["options"]}
         if edge["kind"]=="environment":
             action="核对光源、受光面、声场与持续时间，等待变化镜"
         elif any(jobs[x].get("_capture") for x in slots.values()):
@@ -133,6 +133,10 @@ def guide(data,graph,order,records=None):
             action="共帧预制，双端复核"
         elif not edge["visible"]:
             action="画外记账，保留前因"
+        elif dst["mode"]=="last":
+            action="复核前镜后用文字接起幅，仅绑定落幅"
+        elif dst["mode"]=="keyframes" and not frame_bounds(dst,dst["mode"])[0]:
+            action="复核前镜，用文字接起幅，后面的关键帧不充作首帧"
         elif dst["mode"]=="text":
             action="复核前镜后用文字接续，无图片输入"
         elif not edge["options"] and edge["kind"]=="prop":

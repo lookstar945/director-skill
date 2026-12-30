@@ -24,6 +24,7 @@ import roughcut
 import sourceview
 from project_io import unique, read, write, publish_directory
 from production_plan import plan_defaults, allocate, compile_plan, digest, timeline, tracks
+import speech_direction
 from roughcut import require, label, probe, run, number, span
 
 ACTIVE={"sending","unknown","queued","claimed"}
@@ -131,11 +132,18 @@ def public(p):
     return {k:v for k,v in p.items() if k in
             ("kind","mode","model","driver","images","video","audio","total","min_seconds","max_seconds",
                "durations","native","chars","integer","min_images","audio_only_reference",
-             "prompt_format","prompt_bytes","max_shots")}
+             "prompt_format","prompt_bytes","max_shots","syntax")}
 
 
 def summary(data,graph,order):
-    return {k:dict(needs=sorted(graph[k]),request=packet(data["jobs"][k]),refs=data["jobs"][k]["refs"],
+    def request(j):
+        profile=data.get("adapters",{}).get(j.get("route"))
+        # Keep the existing request object stable. The host packet already uses its own labels.
+        preview=providers.wire_view(j,profile)
+        if profile is not None:
+            preview.pop("wire_prompt",None)
+        return dict(request=packet(j,profile),**preview)
+    return {k:dict(needs=sorted(graph[k]),**request(data["jobs"][k]),refs=data["jobs"][k]["refs"],
                    spans=data["jobs"][k].get("spans",[]),
                    **({"capture":data["jobs"][k]["_capture"]} if "_capture" in data["jobs"][k] else {}),
                    **({"check_seams":data["jobs"][k]["_seams"]} if "_seams" in data["jobs"][k] else {}))
@@ -143,17 +151,22 @@ def summary(data,graph,order):
 
 
 class Project:
-    def __init__(self, base, proposed=None):
+    def __init__(self, base, proposed=None, *, entry=None):
         self.base=base
         self.path=local(base,"director.json")
         self.mutex=threading.RLock()
         self.db=read(self.path) if self.path.exists() else dict(revision=0,records={},history=[],log=[],outputs=[])
+        if entry is not None:
+            self.db["public_entry"]=entry
         self.records=self.db["records"]
         self.source=proposed if proposed is not None else self.db.get("plan")
         require(self.source,"尚未建立工程")
         self.source=plan_defaults(self.source,self.db.get("plan"))
         self.profiles=routes(self.source)
-        self.data,self.graph,self.order=compile_plan(self.source,self.profiles,records=self.records)
+        self.performance={}
+        self.data,self.graph,self.order=compile_plan(
+            self.source,self.profiles,records=self.records,performance=self.performance,
+            workflow=self.db.get("workflow") if proposed is not None else None)
         self.jobs=self.data["jobs"]
         self.media=local(base,".cine")
         self.media.mkdir(exist_ok=True)
@@ -180,6 +193,13 @@ class Project:
         for key in affected:
             r=self.records.get(key,{})
             require(r.get("phase") not in ACTIVE,key+" 尚有在途或未知订单，须先查清")
+        # A profile can change between confirm and dispatch, with no plan revision.
+        # Only the affected keys lose their grant. Never transfer a free count.
+        wf=self.db.get("workflow",{})
+        grants=wf.get("grant_keys",[])
+        if affected.intersection(grants):
+            wf["grant_keys"]=[k for k in grants if k not in affected]
+            wf["remaining"]=min(wf["remaining"],len(wf["grant_keys"]))
         if affected and self.data.get("shotmap",{}).get("shared_frames"):
             import handoffplan
             for target in handoffplan.recheck(self.data,affected):
@@ -225,7 +245,9 @@ class Project:
         # If an input changes mid-order, retain the old receipts until resolved.
         if not change and any(self.records.get(k,{}).get("phase") in ACTIVE for k in dirty):
             self.db.pop("current",None)
-            self.save("await-reconciliation")
+            # A read-only next must not rotate a ticket while waiting for the same receipt.
+            if self.db!=read(self.path):
+                self.save("await-reconciliation")
             return
         self.invalidate(bad)
         for key in self.order:
@@ -263,7 +285,7 @@ class Project:
             if key in self.watch_wait:
                 r["watch_wait"]=self.watch_wait[key]
             if self.jobs[key]["kind"]=="video" and r["phase"]=="review":
-                checks=watch.checklist(self.data,key)
+                checks=watch.checklist(self.data,key,self.db.get("workflow",{}).get("decisions",{}).get("story"))
                 if checks:
                     r["watch_list"]=checks
             if self.jobs[key].get("_seams"):
@@ -284,11 +306,21 @@ class Project:
         j=self.jobs[key]
         for b in j.get("beats",[]):
             if b.get("voice"):
-                require(self.records[b["voice"]]["duration"]<=b["speech"]+b.get("pause",0)+.001,
-                        key+" 独立音轨实长超过表演预算，请重排")
+                duration=self.records[b["voice"]]["duration"]
+                if "voice_src" in b:
+                    speech_direction.voice_slice(b,self.jobs[b["voice"]],duration)
+                else:
+                    require(duration<=b["speech"]+b.get("pause",0)+.001,
+                            key+" 独立音轨实长超过表演预算，请重排")
         files={tag:local(self.base,self.records[k]["path"]) for tag,k in j["refs"].items()}
         expected={tag:self.records[k]["sha256"] for tag,k in j["refs"].items()}
         require(expected=={t:sha(f) for t,f in files.items()},key+" 附件版本已变")
+        if j["kind"]=="video" and providers.TRACK_SLOT.search(j.get("prompt","")):
+            cap=self.profiles[j["route"]]
+            linked=providers.source_audio(j["prompt"],j["refs"],cap.get("syntax"),cap.get("mode"))
+            for tag in linked.values():
+                require(self.records[j["refs"][tag]].get("audio") is True,
+                        key+" "+tag+" 缺核实过的同步音轨，先检查源片")
         return files,expected
 
     def accept(self,key,path):
@@ -324,6 +356,17 @@ class Project:
             profile=self.check_receipt(key,ident)
             self.update(key,"queued",request_id=ident,endpoint=digest(profile),**details)
 
+    def replay_blocked(self,key):
+        """Compare actual creative inputs, not job names, approvals, provider or budget."""
+        j=self.jobs[key]
+        slots={tag:self.records[k].get("sha256") for tag,k in j["refs"].items()}
+        signature=digest([packet(j),slots])
+        return any(row.get("refused_input")==signature for _,row in self.db["history"])
+
+    def refusal(self,key,review):
+        row=self.records[key]
+        return dict(content_review=review,refused_input=digest([packet(self.jobs[key]),row.get("slots",{})]))
+
     def step(self,key):
         j=self.jobs[key]
         r=self.records[key]
@@ -342,6 +385,7 @@ class Project:
                 if p["driver"]=="agent":
                     return
                 files,expected=self.inputs(key)
+                require(not self.replay_blocked(key),"已拒绝该请求，先核对并实质改拍")
                 body,actual=providers.prepare(p,j,files)
                 require(expected==actual,key+" 提交与预定附件不符")
                 nonce=uuid.uuid4().hex
@@ -360,7 +404,7 @@ class Project:
                 except Exception as exc:
                     self.update(key,"invalid",error=str(exc)[:300],rejected=path.name)
         except providers.ContentDeclined as e:
-            self.update(key,"failed",error=str(e),content_review=e.review)
+            self.update(key,"failed",error=str(e),**self.refusal(key,e.review))
         except providers.Declined as e:
             self.update(key,"failed",error=str(e))
         except Exception as e:
@@ -371,12 +415,14 @@ class Project:
             if temp is not None:
                 temp.unlink(missing_ok=True)
 
-    def advance(self,workers,limit,wait):
+    def advance(self,workers,limit,wait,*,only=None):
         require(type(workers)==int and 1<=workers<=8 and type(limit)==int and limit>=0 and 0<=wait<=900,"并发、预算或等待不合法")
         require(not self.db.get("changed") or not limit,"素材变更，先按当前计划重新登记")
         deadline=time.monotonic()+wait
         due=[]
         for key in self.order:
+            if only is not None and key!=only:
+                continue
             r=self.records[key]
             if r["phase"]=="queued":
                 due.append(key)
@@ -403,9 +449,15 @@ class Project:
         require(not self.db.get("changed") and self.records[key]["phase"]=="pending" and
                 self.profiles[j["route"]]["driver"]=="agent","仅领取可执行的宿主任务")
         files,expected=self.inputs(key)
+        require(not self.replay_blocked(key),"已拒绝该请求，先核对并实质改拍")
+        profile=self.profiles[j["route"]]
+        speech_direction.check_h3(key,j,self.jobs,profile)
+        request=packet(j,profile)
+        if request.get("prompt")!=j.get("prompt"):
+            request["labels"]=providers.slot_names(j["refs"],profile["syntax"],profile.get("mode"))
         token=uuid.uuid4().hex
         self.update(key,"claimed",nonce=token,slots=expected)
-        return dict(ticket=token,**packet(j),model=self.profiles[j["route"]]["model"],
+        return dict(ticket=token,**request,model=profile["model"],
                     files={t:str(path) for t,path in files.items()},sha256=expected)
 
     def attach(self,key,ticket,file,used):
@@ -417,15 +469,19 @@ class Project:
                 "不能用参考图代替生成结果")
         self.accept(key,path)
 
-    def resolve(self,key,evidence,request_id=None,no_order=False):
+    def resolve(self,key,evidence,request_id=None,no_order=False,content_declined=False):
         r=self.records[key]
         require(label(evidence) and r["phase"] in ("unknown","queued","claimed"),"需要在途记录及核查依据")
+        require(type(content_declined) is bool and (not content_declined or
+                (r["phase"]=="claimed" and no_order is True and not request_id)),
+                "仅对宿主已明确拒绝且确认无在途的任务登记")
         if request_id:
             require(r["phase"]=="unknown" and not no_order,"已有订单不可替换")
             self.bind_receipt(key,request_id,evidence=evidence)
         else:
             require(no_order is True,"须有未受理或终止依据")
-            self.update(key,"failed",evidence=evidence)
+            details=self.refusal(key,dict(source="host")) if content_declined else {}
+            self.update(key,"failed",evidence=evidence,**details)
 
     def review(self,items):
         import handoffplan
@@ -459,6 +515,19 @@ class Project:
                 phase="approved" if v["accept"] else "rejected"
                 row.pop("error",None)
                 row.update(phase=phase,note=v["note"])
+                if "workflow" in self.db and not v["accept"]:
+                    import visual_gate
+                    row["recipe"]=visual_gate.recipe(self,k)
+                if "workflow" in self.db and "observed" in v:
+                    row["observed"]=deepcopy(v["observed"])
+                if "workflow" in self.db and "effect" in v:
+                    row["effect"]=deepcopy(v["effect"])
+                if "workflow" in self.db and "carry_seen" in v:
+                    row["carry_seen"]=deepcopy(v["carry_seen"])
+                if "workflow" in self.db and v["accept"]:
+                    for field in ("usable_for","checks_seen","peer_seen","color_seen","coverage_seen","story_seen","identity_seen"):
+                        if field in v:
+                            row[field]=deepcopy(v[field])
                 events.append([int(time.time()),k,phase])
             write(self.path,dict(self.db,records=rows,log=self.db["log"]+events))
             self.records.update(rows)
@@ -467,6 +536,7 @@ class Project:
 
     def reset(self,key,reason):
         require(label(reason) and self.records[key]["phase"] not in ACTIVE,"未查清受理状态或缺原因")
+        require("content_review" not in self.records[key],"明确内容拒绝，不能重置原版重投")
         affected=self.invalidate([key])
         self.reconcile(False)
         self.watch_wait=watch.held(self)
@@ -475,6 +545,10 @@ class Project:
 
     def analyze(self,key,**opts):
         r=self.records[key]
+        if "cast_check" in opts:
+            import castcheck
+            require(set(opts)=={"cast_check"},"局部对照须单独调用")
+            return castcheck.inspect(self,key,opts["cast_check"])
         path=local(self.base,r["path"])
         if "style_check" in opts:
             import styleproof
@@ -561,7 +635,7 @@ class Project:
                 actions.append((item["at"],item["cue"]))
         spec.setdefault("story",[event for t,event in sorted(actions,key=lambda i:i[0])])
         plan=dict(self.source,edit=spec)
-        data,_,_=compile_plan(plan,self.profiles,records=self.records)
+        data,_,_=compile_plan(plan,self.profiles,records=self.records,workflow=self.db.get("workflow"))
         roughcut.plan(timeline(data,self.records),self.base,True)
         return dict(edit=spec,revision=self.db["revision"])
 
@@ -750,10 +824,28 @@ class Project:
         return cur
 
 
+def public_entry(plan, standalone):
+    generated=[j for j in plan["jobs"].values() if "file" not in j]
+    if not generated:
+        return "import"
+    require(standalone is True and len(generated)==1,
+            "新影片及配套素材请先 begin。standalone 只允许一个独立生成任务，可带已有文件")
+    return "standalone"
+
+
+def public_execute(action,base=None,**args):
+    """Desktop and CLI entry. Preserve standalone jobs and existing v1 projects."""
+    if action=="create":
+        args["entry"]=public_entry(args["plan"],args.pop("standalone",False))
+    return execute(action,base,**args)
+
+
 def execute(action,base=None,**args):
     if action=="doctor":
+        import prompt_atlas
         installed=_engine_id()
-        return dict(engine_id=ENGINE_ID,installed_engine_id=installed,restart_required=installed!=ENGINE_ID,
+        atlas=digest([(p.name,sha(p) if p.is_file() else None) for p in (*prompt_atlas.TABLES,prompt_atlas.MODEL_TABLE)])
+        return dict(engine_id=ENGINE_ID,installed_engine_id=installed,restart_required=installed!=ENGINE_ID,atlas_id=atlas,
                     python=sys.version.split()[0],ffmpeg=shutil.which(os.environ.get("CINE_FFMPEG") or "ffmpeg"),ffprobe=shutil.which("ffprobe"),
                     routes={k:dict(public(p),configured=bool(os.getenv(p.get("env") or "CINE_TOKEN")
                                   or p.get("anonymous"))) for k,p in providers.profiles().items()})
@@ -764,7 +856,20 @@ def execute(action,base=None,**args):
     require(base,"需要工程路径")
     base=Path(base).resolve()
     with exclusive(base):
-        path=base/"director.json"
+        path=local(base,"director.json")
+        import conductor
+        if action in conductor.COMMANDS:
+            return conductor.dispatch(sys.modules[__name__],base,path,action,args)
+        if path.exists() and action!="read":
+            saved=read(path)
+            if "workflow" in saved:
+                require(action in ("status","analyze","assemble","export","resolve","attach"),
+                        "导演托管工程请用 next 领取任务、submit 交回结果")
+                if action=="export":
+                    require(conductor.dispatch(sys.modules[__name__],base,path,"next",{})["task"]=="done",
+                            "导演流程尚未终验")
+                if action=="status" and "plan" not in saved:
+                    return conductor.dispatch(sys.modules[__name__],base,path,"next",{})
         if action=="run":
             require(type(args.get("submit",0)) is int and args.get("submit",0)>=0,
                     "提交数必须是非负整数，不能用布尔值授权")
@@ -772,39 +877,61 @@ def execute(action,base=None,**args):
             require(not path.exists(),"工程已存在，请读状态后按版本更新")
         elif action=="revise":
             require(type(args.get("revision")) is int and path.is_file() and
-                    read(path)["revision"]==args["revision"], "版本冲突")
+                    saved["revision"]==args["revision"], "版本冲突")
+            if "public_entry" in saved:
+                single=saved["public_entry"]=="standalone" or args.get("standalone") is True
+                args["entry"]=public_entry(args["plan"],single)
         if action in ("create","revise"):
             require(isinstance(args["plan"],dict),"缺少工程对象")
         if action=="read":
             return read(local(base,"director.json"))
-        pr=Project(base,args["plan"] if action in ("create","revise") else None)
+        pr=(Project(base,args["plan"],entry=args.get("entry"))
+            if action in ("create","revise") else Project(base))
         if action in ("create","revise","status"):
-            return pr.status()
-        if action in ("render","finish","export"):
-            require(not watch.output_affected(pr),"成片涉及未解决的视觉复核")
-        if "inspection" in pr.data:
-            import inspection
-            if action=="claim" or (action=="run" and args.get("submit",0)>0):
-                inspection.gate(pr.data,"shoot",report=pr.data["_inspection"])
-            if action in ("finish","export"):
-                inspection.gate(pr.data,"finish",report=pr.data["_inspection"])
-                if pr.data["inspection"].get("require_heard"):
-                    require(pr.db.get("current",{}).get("transcript_checked") and
-                            not pr.db["current"].get("differences"),"请提交本版实听记录并处理台词差异")
-        if action=="run":
-            pr.advance(args.get("workers",2),args.get("submit",0),args.get("wait",0))
-        elif action in ("claim","attach","resolve","review","reset","analyze","assemble","render","finish","export"):
-            result=getattr(pr,action)(**args)
-            if result is not None:
-                return result
-        else:
-            raise ValueError("未知操作")
-        return pr.status()
+            status=pr.status()
+            if "workflow" in pr.db:
+                for row in status["jobs"].values():
+                    row.pop("ready",None)
+                status["workflow"]=conductor.next_task(pr.db,pr)
+            return status
+        return perform(pr,action,args)
+
+
+def perform(pr,action,args,*,only=None):
+    """Common execution and inspection gates. Caller owns the project lock."""
+    if action in ("render","finish","export"):
+        require(not watch.output_affected(pr),"成片涉及未解决的视觉复核")
+    if "inspection" in pr.data:
+        import inspection
+        if action=="claim" or (action=="run" and args.get("submit",0)>0):
+            inspection.gate(pr.data,"shoot",report=pr.data["_inspection"])
+        if action in ("finish","export"):
+            inspection.gate(pr.data,"finish",report=pr.data["_inspection"])
+            if pr.data["inspection"].get("require_heard"):
+                require(pr.db.get("current",{}).get("transcript_checked") and
+                        not pr.db["current"].get("differences"),"请提交本版实听记录并处理台词差异")
+    if action=="run":
+        pr.advance(args.get("workers",2),args.get("submit",0),args.get("wait",0),only=only)
+    elif action in ("claim","attach","resolve","review","reset","analyze","assemble","render","finish","export"):
+        result=getattr(pr,action)(**args)
+        if result is not None:
+            return result
+    else:
+        raise ValueError("未知操作")
+    return pr.status()
 
 
 if __name__=="__main__":
+    import conductor
+    # CLI pipes and BOM-prefixed Windows JSON files use the same UTF-8 contract.
+    if sys.stdin and not sys.stdin.isatty():
+        sys.stdin.reconfigure(encoding="utf-8-sig")
+    if sys.stdout and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stderr and not sys.stderr.isatty():
+        sys.stderr.reconfigure(encoding="utf-8")
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=sorted(GLOBAL|{"create","revise","run","claim","attach","resolve",
+    parser.add_argument("action",choices=sorted(GLOBAL|conductor.COMMANDS|{"drive","create","revise","run","claim","attach","resolve",
                          "status","read","review","reset","analyze","assemble","render","finish","export"}))
     parser.add_argument("project",nargs="?",type=Path)
     parser.add_argument("--input",help="JSON object file, or - for stdin")
@@ -812,6 +939,11 @@ if __name__=="__main__":
     try:
         params=(json.load(sys.stdin,object_pairs_hook=unique) if args.input=="-" else
                 read(Path(args.input)) if args.input else {})
-        print(json.dumps(execute(args.action,args.project,**params),ensure_ascii=False,indent=2))
+        if args.action=="drive":
+            import director_worker
+            result=director_worker.drive(execute,args.project,**params)
+        else:
+            result=public_execute(args.action,args.project,**params)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
     except Exception as exc:
         sys.exit(f"{type(exc).__name__} {exc}")

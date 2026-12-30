@@ -40,6 +40,12 @@ def exact(name,aliases):
     return aliases.get(key) or aliases.get(re.sub(r"的?(?:画风|风格|风)$","",key))
 
 
+def simile(before,after):
+    """A comparison describes a property, not necessarily the medium of a shot."""
+    return (re.search(r"(?:像|如同|宛如|犹如|仿佛|好似|恰似)[《“「]?$",before)
+            and re.match(r"[》”」]?(?:一样|一般|似的|般)",after))
+
+
 def query(text):
     """Match explicit mentions, treating suggested scopes as unresolved rather than a global override."""
     require(label(text) and len(text)<=1500,"请用不超过 1500 字的画风描述")
@@ -64,6 +70,8 @@ def query(text):
             for op in re.finditer("不想要|不需要|不使用|不采用|不保留|不要|不用|拒绝|排除|避免|不是|别用|不做|禁止|采用|保留|需要|使用|要用",prefix):
                 neg=op.group() not in ("采用","保留","需要","使用","要用")
             end=hit.end()
+            if simile(prefix,s[end:]):
+                continue
             k=aliases[hit.group()]
             if neg:
                 if k not in negatives:

@@ -68,6 +68,15 @@ class Optics(unittest.TestCase):
         self.c["gap"]=.1
         self.assertIn("间距",framing.simulate(self.d)["issues"][0]["reason"])
 
+    def test_screen_order_at_minimum_gap(self):
+        self.sh.pop("hfov")
+        self.sh["ortho_width"]=10
+        self.b.update(show=["a","b"],order=[["a","b",.1]])
+        for x,alarm in ((.5,False),(.49999,True),(-1,True)):
+            self.d["points"]["b"][0]=x
+            frames=framing.simulate(self.d)["frames"]
+            self.assertTrue(all(bool(f["errors"])==alarm for f in frames))
+
     def test_top_separate(self):
         self.d["points"]["a"]=[-.5,0,.5]
         self.b.update(show=["A·端","B·端"],above=[["B·端","A·端",.01]])

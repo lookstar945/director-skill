@@ -5,6 +5,13 @@ from roughcut import require, label, span
 
 def limits(body, beat):
     """Constrain ordered proof lookup to the declared shot, including repeated lines."""
+    cuts=promptcheck.scene_cuts(body)
+    if cuts:
+        if "shot" not in beat:
+            return cuts[0][0],cuts[-1][1]
+        n=beat["shot"]
+        require(type(n) is int and 1<=n<=len(cuts),beat["id"]+" 找不到镜次")
+        return cuts[n-1][:2]
     if "shot" not in beat:
         return 0,len(body)
     marks = [m.start() for m in promptcheck.SHOT.finditer(body)] or [0]
@@ -19,17 +26,22 @@ def review_beat(data, b, job, beat, lanes):
         body=job["prompt"].split("【逐镜演绎】")[-1].split("【全局约束】")[0]
         lo,hi=limits(body,b)
         require(b["proof"] in body[lo:hi], key+" 证据落错镜次")
-        timing=promptcheck.RANGE.match(body[lo:hi])
+        cuts=promptcheck.scene_cuts(body,job.get("seconds"))
+        timing=(None,*cuts[b["shot"]-1][2:]) if cuts else promptcheck.RANGE.match(body[lo:hi])
         if timing:
             start,end=job["spans"][b["beat"]-1]
             require(max(start,float(timing[1]))<min(end,float(timing[2]))-1e-7,
                     key+" 指定镜次与表演拍时间不重叠")
+            require(float(timing[1])<=start+1e-5 and end<=float(timing[2])+1e-5,
+                    key+" 表演拍跨出镜次，请按 coverage 重新排时")
     if lanes or "lane" in b:
         lane = b.get("lane")
         require(label(lane) and lane in lanes, key+" 缺有效分线")
         require(set(lanes[lane]) <= set(b.get("expect",{})), key+" 同线入镜漏核状态")
         other = {s for k, keys in lanes.items() if k != lane for s in keys}
         require(not other.intersection(b.get("change",{})), key+" 越线改写状态")
+        require(not other.intersection(b.get("expect",{})) and
+                not any(other.intersection(group) for group in b.get("together",[])),key+" 越线读取状态")
     av = b.get("av", {})
     require(isinstance(av, dict) and not set(av).difference(
         ["light","color","frame","sound","voice"]), key+" 未知视听项")

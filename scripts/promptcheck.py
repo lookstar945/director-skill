@@ -49,6 +49,21 @@ def submissions(doc):
             yield main.strip(), False, None
 
 
+def frame_bounds(job,mode):
+    """Time roles of inputs, independent of the order keys arrived in JSON."""
+    if mode=="keyframes":
+        slots={t:s for s,t in job["frame_times"].items()}
+        return slots.get(0),slots.get(job["seconds"])
+    return ("@图片1" if mode in ("first","ends") else None,
+            {"ends":"@图片2","last":"@图片1"}.get(mode))
+
+
+def entry_slots(job,mode):
+    start,end=frame_bounds(job,mode)
+    return {s:v for s,v in job.get("refs",{}).items()
+            if s!=end and (mode!="keyframes" or s==start)}
+
+
 def prompts(doc):
     return [s for s, _, _ in submissions(doc)]
 
@@ -76,14 +91,84 @@ def words(text):
                    if c.isalnum())
 
 
-def shot_gaps(action):
-    """Only reject empty shells and explicit stand-ins. No aesthetic keyword quotas."""
-    markers=list(SHOT.finditer(action))
-    starts=[m.start() for m in markers] or [0]
-    for index,(a,b) in enumerate(zip(starts,starts[1:]+[len(action)]),1):
+_STAGE=re.compile(r"(?im)^[ \t]*(?:integrated_multimodal_description|detailed_description)[ \t]*:[ \t]*")
+_TRACKS=re.compile(r"(?im)^[ \t]*(?:overall_soundscape|non_diegetic_music)[ \t]*:")
+_CUT=re.compile(r"(?im)(?:^[ \t]*|(?<=[.!?])[ \t]+)\[Shot[ \t]+(\d+)\][ \t]*")
+_STAMP=re.compile(r"(?i)At[ \t]+(\d{2}):([0-5]\d)(?:\.(\d{3}))?[ \t]*,[ \t]*")
+
+
+def scene_cuts(text,seconds=None):
+    """H3 rewrite fields only. Keep character offsets into the original unmodified text."""
+    field=_STAGE.search(text)
+    bare=(not field and text.lstrip().lower().startswith("[shot 1]") and
+          re.search(r"(?i)\[Shot 2\]\s+At \d\d:\d\d",text))
+    if not field and not bare:
+        return []
+    # Breaks printed on a sign or spoken by an actor cannot introduce a new shot.
+    clean=re.sub(r'(?is)<d>.*?</d\s*>|"(?:[^"\\]|\\.)*"|“[^”]*”',lambda m:"_"*len(m[0]),text)
+    field=_STAGE.search(clean)
+    if not field and not bare:
+        return []
+    if (field and field[0].strip().lower().startswith("detailed_description") and
+            not re.search(r"(?i)\[Shot\s+\d+\]|(?m:^[ \t]*retention_analysis[ \t]*:)",clean)):
+        return []  # Other systems also have free-form detailed_description fields.
+    origin=field.end() if field else 0
+    track=_TRACKS.search(clean,origin)
+    stop=track.start() if track else len(text)
+    part=clean[origin:stop]
+    marks=list(_CUT.finditer(part))
+    if not marks:
+        raise ValueError("H3 演绎段缺 [Shot 1]")
+    cuts=[]
+    for i,m in enumerate(marks,1):
+        if m[1]!=str(i):
+            raise ValueError("H3 镜头从 [Shot 1] 连续编号")
+        start,offset=0.,m.end()
+        stamp=_STAMP.match(part,offset)
+        if i==1 and (stamp or re.match(r"(?i)At\s+\d+(?:\.\d+)?\s+seconds?,",part[offset:])):
+            raise ValueError("H3 首镜从零开始，不写切点")
+        if i>1:
+            if stamp:
+                start=int(stamp[1])*60+int(stamp[2])+int(stamp[3] or 0)/1000
+            else:
+                # Earlier drafts may have written out English seconds.
+                stamp=re.compile(r"(?i)At[ \t]+(\d+(?:\.\d+)?)[ \t]+seconds?,[ \t]*").match(part,offset)
+                if not stamp or not math.isfinite(float(stamp[1])):
+                    raise ValueError(f"[Shot {i}] 需切点 At MM:SS.mmm,")
+                start=float(stamp[1])
+            if start<=cuts[-1][-1] or (seconds is not None and start>=seconds):
+                raise ValueError(f"[Shot {i}] 切点须递增且在生成段内")
+            offset=stamp.end()
+        hi=origin+marks[i].start() if i<len(marks) else stop
+        cuts.append((origin+offset,hi,start))
+    return [(a,b,t,cuts[i+1][-1] if i+1<len(cuts) else seconds) for i,(a,b,t) in enumerate(cuts)]
+
+
+def timed_action(body,seconds):
+    """Internal time grid for legacy scheduling and staging, never for delivery."""
+    cuts=scene_cuts(body,seconds)
+    if not cuts:
+        return body
+    return "\n".join(f"镜{i}｜{a}–{b}秒 {body[lo:hi].strip()}" for i,(lo,hi,a,b) in enumerate(cuts,1))
+
+
+def shot_bodies(action):
+    """Only explicit shot headers split prose. Their time range is optional."""
+    cuts=scene_cuts(action)
+    if cuts:
+        for lo,hi,_,_ in cuts:
+            yield action[lo:hi].strip()
+        return
+    starts=[m.start() for m in SHOT.finditer(action)] or [0]
+    for a,b in zip(starts,starts[1:]+[len(action)]):
         piece=action[a:b]
         mark=RANGE.match(piece) or SHOT.match(piece)
-        body=piece[mark.end():] if mark else piece
+        yield (piece[mark.end():] if mark else piece).strip()
+
+
+def shot_gaps(action):
+    """Only reject empty shells and explicit stand-ins. No aesthetic keyword quotas."""
+    for index,body in enumerate(shot_bodies(action),1):
         body=unicodedata.normalize("NFKC",body)
         body=re.sub(r"[\s\u200b\ufeff]+","",body).strip(".,:;。…、|—-")
         if not body or body.casefold() in {
@@ -134,8 +219,14 @@ def inspect(s, args, planned=None):
             errors.append(f"{medium}数 {len(ids)} 超过 {limit}")
     end = 0.
     action = s if plain else sections.get("逐镜演绎", "")
-    if action.strip():
-        errors.extend(shot_gaps(action))
+    try:
+        if action.strip():
+            errors.extend(shot_gaps(action))
+        if scene_cuts(action,planned if planned is not None else args.seconds):
+            action=""  # Cut timestamps, not closed ranges.
+    except ValueError as problem:
+        errors.append(str(problem))
+        action=""
     spans = RANGE.findall(action)
     if (spans and len(spans) != len(SHOT.findall(action))) or len(TIMED.findall(action)) != len(spans):
         errors.append("镜时范围残缺或同段混用计时和不计时镜头")
@@ -189,24 +280,27 @@ def main():
                         help='单份总稿中某条记忆声首次现场说出的正稿序号，可重复指定')
     parser.add_argument('--compare-source', type=Path, help='按文件传入顺序与同版总稿正稿逐字比对，不含替换稿')
     parser.add_argument('--plain',action='store_true',help='独立纯文本，仅查显式内容和槽号，不推断附件分工')
+    parser.add_argument('--wire',action='store_true',help='配合 --plan 和 --job，核对入口转换后的提交正文')
     parser.add_argument('--plan',type=Path,help='按实际入口配置重新编译 plan.json 或 director.json')
     parser.add_argument('--job',action='append',default=[],help='按文件顺序指定生成任务名，和 --plan 配套')
     args = parser.parse_args()
-    if args.plan or args.job:
+    if args.plan or args.job or args.wire:
         if not args.plan or len(args.files)!=len(args.job) or any(
                 v is not None for v in [args.chars,args.images,args.audio,args.video,args.seconds,
                                         args.compare_source,args.separate_lines]) or args.original or args.plain:
             parser.error("工程逐字核对只用 --plan 和每文件一个 --job，限制从工程读取")
-        from director import read
+        from director import read, packet
+        from providers import wire_prompt
         from impact import compiled
-        jobs=compiled(read(args.plan),include_data=True)[0]["jobs"]
+        jobs=compiled(read(args.plan))[0]
         for path,key in zip(args.files,args.job):
-            job=jobs.get(key,{})
+            job,profile=jobs.get(key,({},None))
             if job.get("kind")!="video" or "prompt" not in job:
                 parser.error("请指定生成视频任务 "+key)
-            if path.read_text(encoding="utf-8-sig").rstrip("\n")!=job["prompt"].replace("\r\n","\n").rstrip("\n"):
+            expected=(wire_prompt(profile,job["prompt"],job["refs"]) if args.wire else packet(job,profile)["prompt"])
+            if path.read_text(encoding="utf-8-sig").rstrip("\n")!=expected.replace("\r\n","\n").rstrip("\n"):
                 parser.error(path.name+" 与实际编译正文不符 "+key)
-        print("与编译后的提交正文一致，共",len(args.files),"段。未核实物。")
+        print("与入口提交正文一致，共" if args.wire else "与工程编译正文一致，共",len(args.files),"段。未核实物。")
         return 0
     if args.plain and args.compare_source:
         parser.error("纯文本逐字核对请用 --plan 和 --job")

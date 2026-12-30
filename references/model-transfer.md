@@ -8,13 +8,20 @@
 
 ## 跨模型交付与可执行限制
 
+多镜同发要核每个切点两边是否够用。按[逐镜排演](shot-read.md)区分镜内空间、动作与时间不足；换单镜入口时保留触发和反应，不能只删镜号。
+
 先按[类型与入口选择](universal-direction.md)明确观看任务。入口资料单独记录“已实测、规格声明、尚不清楚”。不要按品牌和模型名硬猜语法。支持声效不等于支持中文人声或同步对口型。支持参考图不等于能传首尾帧。生成端能力、当前适配器、费用及用户要求取可用交集。
 
-工程内 jobs 视频 prompt 保留标准栏目供检查，栏目里的自然语言和对白可按目标语种写。视频入口配置可选以下字段。只给模型用的纯文本稿按用户和目标格式直接写，非工程稿无须保留内部栏目。
+工程内 jobs 视频 prompt 可按目标语种写自然语言和对白。视频入口配置可选以下字段。只给模型用的纯文本稿按用户和目标格式直接写，非工程稿无须保留内部栏目。
 
-- 导出 TXT 后用 python scripts/promptcheck.py 提交稿.txt --plan 工程.json --job 任务名 重新编译核对，支持 standard 和 plain，忽略换行编码、BOM 和末尾换行。批量时按文件顺序重复 --job。只有纯文本时可用 --plain 检查显式时长、正文和可见槽号，无法据此证实真实附件、时长或没有漏句。
-- prompt_format 默认 standard。plain 在编译检查之后只剥除四个栏目标题，保留正文、原句、时间标记和附件标签，不自动翻译或重写。需要纯自然句的入口，在逐镜栏中直接写一段连贯的目标语言，不写时间前缀。对不识别附件标记的特殊协议，先在宿主做显式映射，核实真正发送的内容。不能把纯文本转换当作已接通新 API。
+- 提交前用 `python scripts/promptcheck.py 提交稿.txt --plan 工程.json --job 任务名 --wire` 逐字核对转换后的正文。省略 --wire 按工程 request.prompt 核对。支持 standard 和 plain，忽略换行编码、BOM 和末尾换行。批量时按文件顺序重复 --job。只有纯文本时可用 --plain 检查显式时长、正文和可见槽号，无法据此证实真实附件、时长或没有漏句。
+- prompt_format 默认 standard。plain 可在视频 prompt 直接交无栏目正文，参考编号落在有关的动作旁。同一素材可复用同一编号，多人图每个编号后先写对应姓名。也能交旧母稿，编译只去内部栏目标题。两种写法都要过绑定、预算、锁定与原句检查，声线变量照用。需要整体设定等分栏时仍用母稿，别拼接两种写法。其他特殊协议仍须在宿主核实，转换文字不会接通新 API。
+- 计划给出 wire_prompt 就用它，其他情况看 request.prompt。按原槽名把 labels 与 refs 配对。例，[fal 多参考](https://fal.ai/models/bytedance/seedance-2.0/reference-to-video/api) 的 @Image2 对应 @图片2，即使先写瓦墙再写伞，也要按编号传图。[首尾输入](https://fal.ai/models/bytedance/seedance-2.0/image-to-video/api)对应首帧、尾帧。工作台显示提交正文与素材 ID。
+- agent 视频入口确认编号写法后可显式设 syntax。at 默认保留 @图片1、@视频1、@音频1。natural 对应图1、视频1、音频1。short_at 对应 @图1、@视频1、@音频1。english_at 对应 @Image1、@Video1、@Audio1，只用实际支持的种类。工程正文和 refs 只用原编号。plan、复核和领取按目标写法出词，有换号时看 preflight.wire_prompt、各槽 label 与 host_job.labels。核对编号对应的文件、顺序和用途，回收 used 仍按原槽名。台词和锁定原文不得借换号改写，混写须先拆清。
 - chars 为正文字符数，prompt_bytes 为 UTF-8 字节数，按实际选用格式核对，超限不截掉结尾。模型若按词元计价或限量，须用实际的计数方式另核。max_shots 是本次允许的镜头数，按标准“镜1｜”行计数，无编号当作一镜，多镜母稿须逐镜编号。一个镜头可以含多个表演拍。工具无法理解自然句内暗藏的切镜，人工再查。
+- [可灵 4.0 网页](https://kling.ai/quickstart/kling-4-model-user-guide?lang=en)使用英文编号时，工程写 `Edit @视频1`，english_at 后才成为 `Edit @Video1`。只借动作就写明借哪段。要指定中途的一幅画面，改用独立的 [keyframes 时间轴](engine.md)，只传关键图，写清两图间的变化。声音只能选音色档案，勿绑普通音轨。[4.5 Preview 网页](https://kling.ai/feature/kling-4-5-preview)不接 Omni 参考。网页、服务商 API、定制宿主需分开核对。
+- [H3 基础](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)与[全参考](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)重写稿，确认宿主采用此格式后才给 agent 视频设 `syntax=h3`、`prompt_format=plain`。沿用 @图片1、@视频1、@音频1 写工程。实交为 <Picture 1>、<Video 1>、<Audio 1>，仅基础 ends 写 Picture 1、Picture 2。主体 <Subject 1> 可能来自第二张图，发声者 (S1) 又是另一套编号。逐镜排时认演绎栏的 [Shot 1] 和后续 [Shot 2] At 00:03.500, 等切点，按生成秒数检查顺序与镜数。重写稿排了原生 line 时，按镜内发声块核对原话、时长和可明确对应的说话人与试音。[跨镜发声](mixed-speech.md)按实际断点排。合声、含混指代、音轨内容与口型仍需复核。[官方命令行指南](https://github.com/MiniMax-AI/cli/blob/main/skill/h3-video/references/h3-video.md)另有素材顺序要求，不自动套这套语法。
+- H3 全参考经宿主确认能启用源片同步轨，才把这路声音写成 `@视频1[原声2]`。例，独立试音 @音频1 只借音色，原片 @视频1 只留雨声。实交 `<Audio 2>` 指原片声，编号接在独立音源之后，和片内流序号无关。只绑定试音与原片两份实物。按 `request.source_audio` 和复核槽位核对宿主实际开启的轨道。只借动作时省去后缀。检测到音轨也可能是静音或混轨，需实听。必须逐样保留或分层剪时用可用的原轨或分轨后期对齐。
 - durations、min_seconds、max_seconds、integer 同时给时取交集。先得到能容纳表演和剪余的合法档，再核预算、能否分段与状态。离线预览 profile 用 seconds 表示上下限，工程用 min_seconds 和 max_seconds。预检、预算和工程统一按 integer=false 处理未声明的整秒限制。实际提交应按已核实能力显式填写，不能据此推断平台支持小数秒。
 - 例，某个已知只收英文单镜自然句的静音入口，可在 agent 视频配置写 {"driver":"agent","kind":"video","model":"实测入口名","mode":"text","native":false,"durations":[4,8],"integer":true,"prompt_format":"plain","max_shots":1,"prompt_bytes":600}。这些数字只用于示例。无原声时不塞现场句，另配音需单独授权与实际窗口。全静音另核成片音轨。未识别的专属参数不要自行增加。
 
@@ -34,7 +41,7 @@
 
 ## 核实入口
 
-区分网页、API、版本和任务模式。两张图片槽不能证明支持首尾帧。端点模式按现场画面写自然动作，引用模式按真实上传顺序核号。自然编号预览可写图1、视频1、音频1，宿主提交前再对照入口。不要沿用以往项目的型号、费用和秒数。
+区分网页、API、版本和任务模式。两张图片槽不能证明支持首尾帧。端点模式按现场画面写自然动作，引用模式按真实上传顺序核号。编号格式以真实入口为准，改写前先核上传顺序。不要沿用以往项目的型号、费用和秒数。
 
 ## 本地复核
 
@@ -48,7 +55,7 @@
 
 键 2 指第二个计时行。以本段起点为零，open、close 在所选节拍正片内。blocked 为不能开口的区间。duration 为含句内停顿的完整连续发声秒数，默认 speech 加 pause。不同句或有意中断分别排，不将句外等待重复计入。上例可用总共 3 秒，连续最多 1.5 秒，仍缺 0.1 秒。
 
-[预览示意](../examples/routes/reference.json)中的数字全为演练假设，使用前逐项替换。seconds 为连续时长范围。limits 依次是图、视频、音频上限。可另给 min_images、total、chars。预检 mode 可用 reference、text、first、ends。frames 仅表示尚未确认端点类型，必须人工核对。端点稿不能靠替换编号自动生成。参考模式默认需要图或视频，支持纯音色参考时可给 audio_only_reference=true。syntax 选 at 或 natural，仅对参考编号生效。可另给 durations、prompt_format、prompt_bytes 和 max_shots。另核词元、实际媒体时长与分辨率、特殊语法和费用。脚本不探测服务。退出码 1 表示资料错误，2 表示需调整，0 仅说明已选项目未见超限。可附 --preview 新目录 输出编号预览与顺序表。需改端点、重排或时窗不足则不输出。预览可转编号和去栏目，不会替导演完成模式改写。
+[预览示意](../examples/routes/reference.json)中的数字全为演练假设，使用前逐项替换。seconds 为连续时长范围。limits 依次是图、视频、音频上限。可另给 min_images、total、chars。预检 mode 可用 reference、text、first、last、ends、edit、extend。后两者需视频，另查可否附图或音频。frames 仅表示尚未确认端点类型，必须人工核对。端点稿不能靠替换编号自动生成。参考模式默认需要图或视频，支持纯音色参考时可给 audio_only_reference=true。syntax 与 agent 共用三种写法。可另给 durations、prompt_format、prompt_bytes 和 max_shots。另核词元、实际媒体时长与分辨率、特殊语法和费用。脚本不探测服务。退出码 1 表示资料错误，2 表示需调整，0 仅说明已选项目未见超限。可附 --preview 新目录 输出编号预览与顺序表。需改端点、重排或时窗不足则不输出。预览可转编号和去栏目，不会替导演完成模式改写。
 
 ## 先保不可替代的镜头，再分配预算
 

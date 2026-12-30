@@ -81,25 +81,28 @@ def scene_handoff(data,bodies=None,profiles=None):
                 import handoffplan
                 handoffplan.record(data,prior,job,key,before,stages[before].get("refs",[]),
                                    job in visible_jobs,"scene")
-            slots=current.get("refs",{})
             mode=profiles[current["route"]]["mode"] if profiles is not None else current["mode"]
-            refs={v for k,v in slots.items() if not (mode=="ends" and k=="@图片2")}
+            start_slot,_=promptcheck.frame_bounds(current,mode)
+            refs=set(promptcheck.entry_slots(current,mode).values())
+            if mode=="keyframes" and bodies is not None:
+                import entity_handoff
+                entity_handoff.timed_stages(current,[s for s in spec["shots"] if s["job"]==job],key,stages,before)
             require(refs<=jobs.keys(),name+" 缺参考素材")
             allowed=set(stages[before].get("refs",[]))
             versions={x for entry in stages.values() for x in entry.get("refs",[])}
             attached={x for x in refs if x in versions or
                       (jobs[x].get("role")=="scene" and jobs[x].get("subject")==scene)}
             require(attached<=allowed,name+" 误用其他阶段场景参考，当前应为 "+before)
-            if allowed and job in visible_jobs:
+            if (mode not in ("last","keyframes") or start_slot) and allowed and job in visible_jobs:
                 require(attached,name+" 缺当前场景参考 "+before)
         if bodies is not None:
-            if current["mode"]=="ends":
-                terminal=current["refs"]["@图片2"]
-                for stage,entry in stages.items():
-                    if terminal in entry.get("refs",[]):
-                        final=next(s for s in reversed(spec["shots"]) if s["job"]==job)
-                        if final is shot:
-                            require(stage==after,name+" 尾帧与落幅状态不符")
+            end_slot=promptcheck.frame_bounds(current,current["mode"])[1]
+            if end_slot and next(s for s in reversed(spec["shots"]) if s["job"]==job) is shot:
+                terminal=current["refs"][end_slot]
+                final=stages[after].get("refs",[])
+                if (current["mode"] in ("last","keyframes") and job in visible_jobs and final) or any(
+                        terminal in v.get("refs",[]) for v in stages.values()):
+                    require(terminal in final,name+" 尾帧与落幅状态不符")
             body=bodies[name]
             if "scene_hidden" in shot:
                 require(label(shot["scene_hidden"]) and before==after,name+" 遮挡须有原因且不能隐去场景变化")
@@ -178,7 +181,8 @@ def bind(data,shots):
         found.add(key)
         members=list(group)
         job=jobs[key]
-        text=job["prompt"].split("【逐镜演绎】",1)[1].split("【全局约束】",1)[0]
+        text=job["prompt"].split("【逐镜演绎】",1)[-1].split("【全局约束】",1)[0]
+        text=promptcheck.timed_action(text,job["seconds"])
         marks=list(promptcheck.RANGE.finditer(text))
         require(len(members)==len(marks)==len(promptcheck.SHOT.findall(text)),key+" 镜头数与计时行不符")
         require(len({(s["lane"],s["scene"]) for s in members})==1,key+" 合生跨场或跨时空")

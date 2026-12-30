@@ -100,7 +100,7 @@ def review(data, rows=None):
                 # A protected hold must survive the adjacent dissolves.
                 clear_in = max(x+offset, rows[j-1]["dst_out"] if j else 0)
                 clear_out = min(y+offset, rows[j+1]["dst_in"] if j+1<len(rows) else y+offset)
-                if clear_out-clear_in+.00001 >= minimum:
+                if clear_out>clear_in and clear_out-clear_in+.00001 >= minimum:
                     hits.append((x+offset,y+offset,clip))
             check(len(hits)==1, "未完整入剪、净时长不足或重复出现，请核区间或指定 clip")
             a,z,used = hits[0]

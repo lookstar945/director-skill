@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, quote
 
 from roughcut import require, probe
 from project_io import read, unique
+from promptcheck import REF
 
 FAL = "https://queue.fal.run/"
 FAL_HOSTS = ["fal.media", "fal.run", "fal.ai"]
@@ -68,8 +69,148 @@ def validate(p, job):
         require(opts.get("is_instrumental") is True or opts.get("lyrics"), "请指定纯音乐或歌词")
 
 
-def packet(j):
-    return {k:j[k] for k in ("kind","mode","prompt","options","native","seconds","delivery") if k in j}
+SYNTAX = ("at", "natural", "short_at", "english_at", "h3")
+ENGLISH = {"图片":"Image", "视频":"Video", "音频":"Audio"}
+
+
+def slot_names(refs, syntax, mode=None):
+    require(syntax in SYNTAX, "附件编号格式须选 "+"、".join(SYNTAX))
+    def label(tag):
+        if syntax == "at":
+            return tag
+        if syntax == "english_at":
+            return "@"+ENGLISH[tag[1:3]]+tag[3:]
+        if syntax == "h3":
+            word="Picture" if tag.startswith("@图片") else ENGLISH[tag[1:3]]
+            label=word+" "+tag[3:]
+            return label if mode=="ends" else "<"+label+">"
+        tag = tag.replace("@图片","@图")
+        return tag[1:] if syntax == "natural" else tag
+    return {t:label(t) for t in refs}
+
+
+_LITERAL=re.compile(r"""(?is)<d>.*?</d\s*>|„[^“”]*[“”]|‚[^‘’]*[‘’]|«[^»]*»|»[^«]*«|‹[^›]*›|›[^‹]*‹"""
+                    r"""|“(?:[^“”]|“[^“”]*”)*”|‘[^’]*’|「[^」]*」|『[^』]*』|《[^》]*》|["][^"]*["]"""
+                    r"""|(?<![a-z0-9])(['’])[^'’]*\1(?!(?<=\s['’])[a-z])""")
+
+
+def literal_slots(text):
+    # Hide contractions and decade marks for inspection only. In single quotes,
+    # a possessive plural can come before a second closing apostrophe.
+    if not REF.search(text):
+        return False
+    masked=re.sub(r"(?i)(?<=[a-z0-9])['’](?=[a-z0-9])|['’](?=\d{2}s\b)","_",text)
+    masked=re.sub(r"(?i)(?<=\s)['’][a-z]['’](?=\s)","_",masked)
+    chars=list(masked)
+    closes=False
+    for q in reversed(list(re.finditer(r"['‘’]",masked))):
+        i=q.start()
+        if i==0 or masked[i-1].isspace() or q[0]=="‘":
+            closes=False
+        elif masked[i-1] in "sS" and masked[i+1:i+2].isspace():
+            if closes:
+                chars[i]="_"
+        else:
+            closes=True
+    return any(REF.search(q[0]) for q in _LITERAL.finditer("".join(chars)))
+
+
+TRACK_SLOT=re.compile(r"@(?:视频|图片|音频)\d+\s*[\[［【]\s*原声(?=$|[\d\s一二三四五六七八九十零+.\-】］\]])")
+_SYNC=re.compile(r"(@视频[1-9][0-9]*)\[原声([1-9][0-9]*)\]")
+
+
+def source_audio(text,refs,syntax,mode,*,partial=False):
+    """An explicitly enabled soundtrack takes a label but no second file."""
+    if not TRACK_SLOT.search(text):
+        return {}
+    require(syntax=="h3" and mode in ("reference","edit","extend"),"同步原声需要 H3 全参考入口")
+    require(not TRACK_SLOT.search(_SYNC.sub(lambda m:m[1],text)),
+            "同步原声写作 @视频1[原声1]，按音频标签编号")
+    out={}
+    for tag,n in _SYNC.findall(text):
+        label="<Audio "+n+">"
+        require(tag in refs and "@音频"+n not in refs,"同步原声缺源片或与独立音频撞号")
+        require(out.setdefault(label,tag)==tag,"同一原声编号不能指不同源片")
+    require(len(set(out.values()))==len(out),"同一视频的同步原声只标一次编号")
+    if not partial:
+        first=1+sum(k.startswith("@音频") for k in refs)
+        require(set(out)=={f"<Audio {n}>" for n in range(first,first+len(out))},
+                "同步原声在独立音频后连续编号")
+    return out
+
+
+def numbered(text, refs, syntax, mode=None, *, partial=False):
+    """Translate only canonical slots. Ambiguous literals need a human decision."""
+    linked=source_audio(text,refs,syntax,mode,partial=partial)
+    if syntax == "at":
+        return text
+    labels = slot_names(refs, syntax, mode)
+    if syntax=="h3":
+        require(not re.search(r"(?<![a-zA-Z])(?:Picture|Video|Audio)\s*\d+",text,re.I),
+                "H3 素材号统一从工程槽名转换，主体用 <Subject N>")
+    if syntax in ("english_at","h3"):
+        require(not re.search(r"@(?:Image|Video|Audio)\s*\d+",text,re.I),"正文混有英文编号，先核对")
+    if not refs and not REF.search(text):
+        return text
+    require(not literal_slots(text), "台词或字样内含素材号，须人工拆分")
+    if linked:
+        text=_SYNC.sub(lambda m:"<Audio "+m[2]+">",text)
+    rest = REF.sub(" ", text)
+    require(not re.search(r"(?:图片|图|视频|音频)\d", rest), "正文混有自然编号，先核对")
+    def sub(m):
+        require(m[0] in labels, "参考编号未绑定 " + m[0])
+        return labels[m[0]]
+    return REF.sub(sub, text)
+
+
+def packet(j, profile=None):
+    # Refusal history hashes the canonical packet across routes. Only an explicit
+    # host handoff uses the target's spelling. Transport adapters own their bodies.
+    payload = {k:j[k] for k in ("kind","mode","prompt","options","native","seconds","delivery","frame_times") if k in j}
+    if profile and profile.get("driver")=="agent" and j["kind"]=="video":
+        payload["prompt"] = wire_prompt(profile,j["prompt"],j["refs"])
+        linked=source_audio(j["prompt"],j["refs"],profile.get("syntax"),profile.get("mode"))
+        if linked:
+            payload["source_audio"]=linked
+    return payload
+
+
+def wire_prompt(profile, text, refs, *, partial=False):
+    """Translate only numbered slots, never names such as @图片社."""
+    if profile.get("driver") == "agent" and profile.get("kind") == "video":
+        return numbered(text, refs, profile.get("syntax","at"), profile.get("mode"),partial=partial)
+    if profile.get("driver") != "fal" or profile.get("kind") != "video":
+        return text
+    mode = profile.get("mode")
+    if mode in ("first","ends","reference"):
+        require(not literal_slots(text), "台词或字样内含素材号，须人工拆分")
+    if mode == "reference":
+        text = re.sub(r"@(图片|视频|音频)([0-9]+)", lambda m:"@"+ENGLISH[m[1]]+m[2], text)
+        expected = set(slot_names(refs,"english_at").values())
+        tags = set(re.findall(r"@(?:Image|Video|Audio)[0-9]+", text))
+        require(tags <= expected, "参考编号未绑定 " + " ".join(sorted(tags-expected)))
+    elif mode in ("first", "ends"):
+        text = re.sub(r"@图片([12])(?![0-9])",
+                      lambda m: "首帧" if m[1] == "1" else "尾帧", text)
+    return text
+
+
+def wire_view(job, profile=None):
+    """Read a compiled video without materializing media, credentials or request URLs."""
+    if job["kind"]!="video" or "prompt" not in job:
+        return {}
+    # Plans store agent adapters only. Built-in fal modes are resolved at compile time.
+    if profile is None:
+        if job.get("route") not in FAL_MODELS:
+            return {}
+        profile=dict(kind="video",driver="fal",mode=job["mode"])
+    refs=job["refs"]
+    wire=wire_prompt(profile,job["prompt"],refs)
+    if wire==job["prompt"]:
+        return {}
+    labels=(slot_names(refs,profile.get("syntax","at"),profile.get("mode")) if profile["driver"]=="agent" else
+            {tag:wire_prompt(profile,tag,refs) for tag in refs})
+    return dict(wire_prompt=wire,labels=labels)
 
 
 def make_body(p, job, inputs):
@@ -88,18 +229,16 @@ def make_body(p, job, inputs):
             return dict(opts, prompt=s, image_url=inputs["@图片1"]["uri"])
         return dict(opts, prompt=s, num_images=1)
     mode = p["mode"]
+    s = wire_prompt(p, s, inputs)
     if mode == "reference":
         for key, label in (("图片","Image"),("音频","Audio"),("视频","Video")):
             tags = [k for k in inputs if k.startswith("@"+key)]
             if tags:
                 opts[label.lower()+"_urls"] = [inputs["@"+key+str(i+1)]["uri"] for i in range(len(tags))]
-                s = s.replace("@"+key, "@"+label)
     if mode in ("first","ends"):
         opts["image_url"] = inputs["@图片1"]["uri"]
-        s = s.replace("@图片1","首帧")
         if mode == "ends":
             opts["end_image_url"] = inputs["@图片2"]["uri"]
-            s = s.replace("@图片2","尾帧")
     return dict(opts, prompt=s, duration=str(int(job["seconds"])), generate_audio=job["native"])
 
 
@@ -146,7 +285,7 @@ class ContentDeclined(Declined):
         super().__init__("服务明确报告内容限制，核对实际画面、声音及引用后再改稿，勿原样重投")
 
 
-_POLICY_CODES = {"content_policy_violation", "image_content_policy_violation",
+_POLICY_CODES = {"content_policy_violation", "image_content_policy_violation", "moderation_blocked",
                  "content_filter", "responsibleaipolicyviolation"}
 _CATEGORIES = {"violence", "sexual", "self-harm", "hate", "harassment", "illicit", "model_moderated"}
 _FIELDS = {"prompt", "prompts", "negative_prompt", "text", "input_image", "image",
@@ -158,6 +297,7 @@ def policy_refusal(data):
     """Read error envelopes only. A loc is a review lead, not proof of individual cause."""
     fields, categories = set(), set()
     found = False
+    stages = set()
     pending = [(data, 0)]
     while pending:
         node, depth = pending.pop()
@@ -171,6 +311,13 @@ def policy_refusal(data):
                    for k in ("type", "code", "error_type")):
             continue
         found = True
+        detail = node.get("moderation_details")
+        if isinstance(detail, dict):
+            stage = detail.get("moderation_stage")
+            if stage in ("input", "output"):
+                stages.add(stage)
+            if isinstance(detail.get("categories"), list):
+                categories.update(v for v in detail["categories"] if isinstance(v,str) and v in _CATEGORIES)
         labels = node.get("categories")
         if isinstance(labels, list):
             categories.update(s for s in labels if isinstance(s, str) and s in _CATEGORIES)
@@ -181,7 +328,12 @@ def policy_refusal(data):
                 index = path[1] if len(path)>1 else None
                 suffix = f"[{index}]" if type(index) is int and 0<=index<=9999 else ""
                 fields.add(path[0]+suffix)
-    return ContentDeclined(fields, categories) if found else None
+    if not found:
+        return None
+    refusal = ContentDeclined(fields, categories)
+    if len(stages) == 1:
+        refusal.review["stage"] = stages.pop()
+    return refusal
 
 
 def request(p, suffix, body=None, nonce=None, *, final_result=False):

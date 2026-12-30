@@ -146,9 +146,21 @@ def boards(plan):
         yield dict(doc,dimensions=plan.get("dimensions"))
 
 
+def rehearse(plan,doc,history):
+    """Carry axis sides only within the same declared layout and timeline."""
+    from framing import simulate
+    spec=plan.get("shotmap",{})
+    sides=None
+    if spec.get("layouts"):
+        first=next(s for s in spec["shots"] if s["id"]==doc["shots"][0]["name"])
+        if first["scene"] in spec["layouts"]:
+            sides=history.setdefault((first["scene"],first["lane"]),{})
+    return simulate(doc,sides=sides)
+
+
 def audit(data,bodies):
     """Bind a scene to an uninterrupted timed shot range and declared editorial intent."""
-    from framing import simulate
+    history={}
     spec=data.get("shotmap",{})
     shots=spec.get("shots",[])
     ids=[s["id"] for s in shots]
@@ -206,7 +218,7 @@ def audit(data,bodies):
                                     (label(b.get("detail")) and b["detail"] in step["proof"]) for b in checks),
                                 sid+" 尺寸对象不符，局部接力须指定可见细节")
             start=end
-        report=summary(simulate(doc))
+        report=summary(rehearse(data,doc,history))
         if report["issues"]:
             r=report["issues"][0]
             raise ValueError(f'机位预演 {r["shot"]} {r["from"]:g}–{r["to"]:g}s {r["reason"]}')

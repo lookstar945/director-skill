@@ -1,6 +1,9 @@
-"""Offline timing checks. Fixtures refer to plans only."""
+"""Offline timing checks with plans and temporary calibration plates."""
 import json
 from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 import cutbeats
 import production_plan
@@ -170,6 +173,28 @@ class TestChoices(unittest.TestCase):
 
 
 class TestRenderer(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg unavailable")
+    def test_fractional_cuts_preserve_each_picture_boundary(self):
+        binary,_=roughcut.renderer()
+        with TemporaryDirectory() as root:
+            base=Path(root)
+            for i,color in enumerate(("black","gray")):
+                # A white flash before the in point must never reappear.
+                subprocess.check_call([binary,"-nostdin","-v","error","-f","lavfi","-i",
+                    f"color={color}:s=80x48:r=30:d=1,drawbox=color=white:t=fill:enable='eq(n,0)'",
+                    "-c:v","libx264",str(base/f"{i}.mp4")])
+            spec=dict(fps=25,size=[80,48],target=3.36,video_only=True,
+                      clips=[dict(id=str(i),file=f"{i%2}.mp4",src=[.01,.43],verified=True,
+                                  replay="重复校准条，检查每个切点") for i in range(8)])
+            out=base/"mix"
+            roughcut.render(spec,*roughcut.plan(spec,base,True),out)
+            raw=subprocess.check_output([binary,"-nostdin","-v","error","-i",str(out/"review.mp4"),
+                 "-vf","scale=2:2,format=gray","-f","rawvideo","-"])
+            levels=raw[::4]
+            self.assertLess(max(levels),200)
+            self.assertEqual([int(y>64) for y in levels],
+                             [i%2 for i,n in enumerate((10,11,11,10,10,11,11,10)) for _ in range(n)])
+
     def test_explicit_wins(self):
         from unittest.mock import patch
         with patch.dict(roughcut.os.environ,{"CINE_FFMPEG":"manual"}), \

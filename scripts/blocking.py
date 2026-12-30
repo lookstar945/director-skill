@@ -172,6 +172,7 @@ def motion(title, rule, job, data, shot_body=None):
             job.get("kind") == "video" and "file" not in job and
             rule.get("track", "picture") == "picture", title+" 动作排演需要视频正文和至少两个动作点")
     text = job["prompt"].split("【逐镜演绎】")[-1].split("【全局约束】")[0]
+    text = promptcheck.timed_action(text,job["seconds"])
     ranges = list(promptcheck.RANGE.finditer(text))
     require(ranges, title+" 动作排演需要镜头起止时间")
     bounds = [(0, number(job["seconds"]))]

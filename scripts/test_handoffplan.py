@@ -35,6 +35,32 @@ class Scheduling(unittest.TestCase):
         self.spec.pop("shared_frames")
         self.assertEqual(plan(self.p)["reverse"]["needs"],["broken","strike"])
 
+    def test_terminal_only_and_the_next_shot(self):
+        c=self.p["adapters"]["cam"]
+        c.update(mode="last",images=1)
+        a=self.j["strike"]
+        a.update(refs={"@图片1":"broken"},prompt=a["prompt"].replace("@图片1 完整桥面起幅。@图片2","@图片1"))
+        output=plan(self.p)
+        self.assertEqual(output["strike"]["needs"],["broken"])
+        self.assertEqual(output["reverse"]["needs"],["broken"])
+        self.spec.pop("shared_frames")
+        self.assertEqual(plan(self.p)["reverse"]["needs"],["broken","strike"])
+        a["refs"]["@图片1"]="bridge"
+        self.assertRaisesRegex(ValueError,"尾帧",plan,self.p)
+
+    def test_only_actual_endpoints_can_share(self):
+        for cfg in self.p["adapters"].values():
+            cfg.update(mode="keyframes")
+        a,b=self.j["strike"],self.j["reverse"]
+        a.update(frame_times={"@图片2":5,"@图片1":0})
+        b.update(frame_times={"@图片1":0})
+        self.assertEqual(plan(self.p)["reverse"]["needs"],["broken"])
+        for row,slot in ((a,"@图片2"),(b,"@图片1")):
+            old=row["frame_times"][slot]
+            row["frame_times"][slot]=1
+            self.assertRaisesRegex(ValueError,"同一张",plan,self.p)
+            row["frame_times"][slot]=old
+
     def test_other_angle(self):
         self.j["different"]=dict(self.j["broken"],file="inputs/different.png")
         self.spec["scene_states"]["石桥"]["stages"]["断桥"]["refs"].append("different")

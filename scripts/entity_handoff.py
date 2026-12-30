@@ -1,5 +1,7 @@
 """Track character and object continuity across shots using the shotmap ledger."""
+import re
 from itertools import groupby
+from promptcheck import frame_bounds, entry_slots, RANGE, REF
 from roughcut import require, label, span
 
 
@@ -52,7 +54,39 @@ def physical(rules,state,name):
             require(not grip or tuple(grip) not in blocked,name+" 持物部位已受限 "+key)
 
 
-def evidence(s,key,stages,a,b,body):
+def action_owner(prefix,cast):
+    """A named subject can disambiguate a shared verb. A nearby name alone cannot."""
+    # Strip the timing before looking for the last clause (including decimal seconds).
+    lead=re.split(r"[。？！.?!，,；;：:｜|\n]",RANGE.sub("",prefix))[-1].strip()
+    tag=REF.match(lead)
+    if tag:
+        lead=lead[tag.end():].strip()
+    name=next((s for s in sorted(cast,key=len,reverse=True) if lead.startswith(s)),None)
+    if name:
+        rest=lead[len(name):].strip()
+        if re.fullmatch(r"(?:随即|立刻|猛然|突然|率先|紧接着|先|再)?(?:用|的)?",rest):
+            return name
+        onlooker=re.fullmatch(r"(?:当着(.+?)的面|在(.+?)面前)(?:用)?",rest)
+        if onlooker and (onlooker[1] or onlooker[2]) in cast:
+            return name
+    return None
+
+
+def forbidden(text, entry, actor=None, cast=(), *, named_only=False):
+    for term in entry.get("forbid",()):
+        pos=text.find(term)
+        while pos>=0:
+            if not actor:
+                return not named_only
+            prefix=text[:pos]+(actor if term.startswith(actor) else "")
+            who=action_owner(prefix,cast)
+            if who==actor or (not named_only and who is None):
+                return True
+            pos=text.find(term,pos+1)
+    return False
+
+
+def evidence(s,key,stages,a,b,body,actor=None,cast=()):
     name=s["id"]+" "+key
     old,new=stages[a],stages[b]
     if key in s.get("entity_hidden",{}):
@@ -76,7 +110,28 @@ def evidence(s,key,stages,a,b,body):
         require(stage in (a,b) or v["cue"] not in body,name+" 混入其他阶段 "+stage)
     split=body.find(new["cue"]) if a!=b else len(body)
     for part,entry in ((body[:split],old),(body[split:],new)):
-        require(not any(term in part for term in entry.get("forbid",[])),name+" 出现受限动作")
+        require(not forbidden(part,entry,actor,cast),name+" 出现受限动作")
+
+
+def timed_stages(job,shots,key,stages,initial):
+    """A registered middle view may belong to either side of the active change."""
+    known={ref:k for k,v in stages.items() for ref in v.get("refs",[])}
+    passed=set()
+    for slot,t in sorted(job["frame_times"].items(),key=lambda item:item[1]):
+        image=job["refs"][slot]
+        if image not in known or not 0<t<job["seconds"]:
+            continue
+        left,before=0,initial
+        for shot in shots:
+            right=left+shot["seconds"]
+            after=shot.get("after",{}).get(key,before)
+            if t<=right+1e-6:
+                valid={after} if t>=right-1e-6 or shot["id"] in passed else {before,after}
+                require(known[image] in valid,f"{shot['id']} {t} 秒的 {image} 与 {key} 不符")
+                if known[image]==after:
+                    passed.add(shot["id"])
+                break
+            left,before=right,after
 
 
 def check(data,spec,profiles=None,bodies=None):
@@ -100,7 +155,10 @@ def check(data,spec,profiles=None,bodies=None):
         physical(rules,state,job)
         mode=profiles[current["route"]]["mode"] if bodies is None else current["mode"]
         slots=current.get("refs",{})
-        inputs={v for k,v in slots.items() if mode!="ends" or k!="@图片2"}
+        start_slot,end_slot=frame_bounds(current,mode)
+        terminal=slots.get(end_slot)
+        inputs=set(entry_slots(current,mode).values())
+        no_start=mode=="last" or (mode=="keyframes" and not start_slot)
         active,shown=set(),set()
         for s in shots:
             before,after=s.get("before",{}),s.get("after",{})
@@ -118,7 +176,8 @@ def check(data,spec,profiles=None,bodies=None):
                 require(a in r["stages"] and b in r["stages"] and before.get(key)==a,
                         s["id"]+" 入镜未承接 "+key+" 应为 "+str(a))
                 if bodies is not None:
-                    evidence(s,key,r["stages"],a,b,bodies[s["id"]])
+                    evidence(s,key,r["stages"],a,b,bodies[s["id"]],
+                             r["subject"] if r["role"]=="character" else None,s.get("visible",()))
             if bodies is not None and "state_window" in s:
                 left,right=span(s["state_window"])
                 require(right<=current["seconds"] and set(after)&rules.keys(),s["id"]+" 状态变化窗口无效")
@@ -137,14 +196,17 @@ def check(data,spec,profiles=None,bodies=None):
                 attached|={x for x in inputs if jobs[x].get("role")==r["role"]
                            and jobs[x].get("subject")==r["subject"]}
             if key not in active:
-                require(not attached and not (mode=="ends" and slots.get("@图片2") in refs),
+                require(not attached and not refs.intersection(slots.values()),
                         job+" 引用主体却未核对 "+key)
                 continue
             allowed=set(r["stages"][initial[key]].get("refs",[]))
             require(attached<=allowed,job+" 误用旧版或未来参考 "+key)
-            require(not allowed or key not in shown or attached,job+" 缺当前参考 "+key)
-            if mode=="ends" and slots.get("@图片2") in refs:
-                require(slots["@图片2"] in r["stages"][state[key]].get("refs",[]),
+            require(no_start or not allowed or key not in shown or attached,job+" 缺当前参考 "+key)
+            final=r["stages"][state[key]].get("refs",[])
+            if mode=="keyframes" and bodies is not None:
+                timed_stages(current,shots,key,r["stages"],initial[key])
+            if terminal in refs or (end_slot and mode in ("last","keyframes") and key in shown and final):
+                require(terminal in final,
                         job+" 尾帧状态错误 "+key)
             prior=previous.get((lane,key))
             if prior and bodies is None and prior!=job:

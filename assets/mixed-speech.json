@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "brief": "离线排练。两段原生视频只生成一声喊话，四秒讲述跨过切点。时长和语音区间是假定值，投产时按实测重排。",
+  "voices": {
+    "女匠": {"tone": "中年女声，嗓音略哑，喊起来字头硬、收得短"},
+    "成年徒弟": {"tone": "成年男声，近讲，中低音，句尾略往下沉"}
+  },
+  "adapters": {
+    "cam": {"driver": "agent", "kind": "video", "model": "离线演练", "mode": "text", "native": true, "durations": [4], "prompt_format": "plain"},
+    "reader": {"driver": "agent", "kind": "voice", "model": "离线配音演练"}
+  },
+  "jobs": {
+    "recall": {
+      "kind": "voice", "track": "narration", "speaker": "成年徒弟", "route": "reader",
+      "delivery": "多年后向家人回忆。轻读前半句，逗号处换气，重音在山字，尾音干净。",
+      "prompt": "我以为她在补风筝，直到那座山停了下来。"
+    },
+    "pull": {
+      "kind": "video", "route": "cam", "native": true, "seconds": 4, "handles": [0,0],
+      "beats": [
+        {"speaker": "女匠", "line": "松手！", "mouth": "女匠", "speech": 1, "hold": 1},
+        {"voice": "recall", "voice_src": [0,2], "mouth": "画外", "speech": 2, "action": 2, "parallel": 2, "continuous": "线向右绷紧"}
+      ],
+      "prompt": "【逐镜演绎】\n半身侧拍，靛蓝短褂的女匠死死攥着风筝线。{{voice:女匠}}。女匠冲徒弟喊：“松手！”他松开一根手指。她抿住嘴，右肩猛地被线带向画右，脚跟在石板上磨出一道白痕。只听这声喊、线绷紧的啸声和鞋底擦地声，无配乐。"
+    },
+    "ridge": {
+      "kind": "video", "route": "cam", "native": true, "seconds": 4, "handles": [0,0],
+      "beats": [
+        {"voice": "recall", "voice_src": [2,4], "mouth": "画外", "speech": 2, "action": 2, "parallel": 2, "continuous": "沿同一根线看到石壁"},
+        {"action": 1, "hold": 1}
+      ],
+      "prompt": "【逐镜演绎】\n正对灰青山壁的大远景，朱红风筝线从画左绷向右下方的岩缝，线勒入石壁，斜坠的右半座山停住。松梢又往前甩了一下，碎石还在顺着台阶滚。只有近处风声和远处碎石落地的闷响，无人声、无配乐。"
+    }
+  },
+  "edit": {
+    "target": 8, "size": [640,360], "fps": 25, "music_mode": "off",
+    "story": ["放线","山止"],
+    "clips": [
+      {"id": "hand", "asset": "pull", "src": [0,4], "events": [["放线",0,4]]},
+      {"id": "hill", "asset": "ridge", "src": [0,4], "events": [["山止",0,4]]}
+    ],
+    "voices": [
+      {"id": "memory", "asset": "recall", "track": "narration", "src": [0,4], "at": 2,
+       "window": [2,6], "enter": "手指松开", "stress": "岩缝绷紧", "exit": "碎石滚落前", "fallback": "保留整句，按实长调整动作留白"}
+    ]
+  }
+}

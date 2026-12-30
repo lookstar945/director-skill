@@ -213,7 +213,20 @@ def board(doc,root=None,budget=None):
         if row["needs"]:
             add('<small>依赖　'+h(' / '.join(row["needs"]))+'</small>')
         if "prompt" in j:
-            add('<details><summary>查看正文</summary>'+h(j["prompt"])+'</details>')
+            from providers import wire_view
+            try:
+                view=wire_view(j,data.get("adapters",{}).get(j.get("route")))
+            except ValueError as exc:  # An old receipt can predate the current numbering checks.
+                add('<p>提交编号待复核　'+h(exc)+'</p>')
+                view={}
+            add('<details><summary>'+('提交正文' if view else '查看正文')+'</summary>')
+            if j.get("refs"):
+                names=view.get("labels",{})
+                times=j.get("frame_times",{})
+                slots=sorted(j["refs"],key=times.get) if times else j["refs"]
+                add('<p>'+h("　".join((f"{times[t]} s · " if times else "")+
+                    f"{names.get(t,t)} → {j['refs'][t]}" for t in slots))+'</p>')
+            add(h(view.get("wire_prompt",j["prompt"]))+'</details>')
         add('</article>')
     add('</section>')
     if clips:

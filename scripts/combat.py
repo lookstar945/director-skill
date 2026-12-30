@@ -244,7 +244,7 @@ def example(key,plain=False,joined=False):
             stop=clock+shot["seconds"]
             data=jobs[job]
             setup,body=data["prompt"].split("【逐镜演绎】")
-            setup=setup.split("【整体设定】")[1].strip()
+            setup=story["rounds"][i-1].get("joined_setup", setup.split("【整体设定】")[1].strip())
             body=body.split("秒 ",1)[1]
             blocks.append(f"镜{i}｜{clock:g}–{stop:g}秒 "+setup+body)
             shot["job"]="joined"

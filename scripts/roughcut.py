@@ -319,8 +319,11 @@ def render(spec, rows, total, fps, w, h, duck, out):
             # lets cuts drift away from native sound when source frame rates differ.
             frames = round(r["dst_out"] * fps) - round(r["dst_in"] * fps)
             require(frames > 0, f'{r["id"]} 无可用输出帧')
-            graph.append(f"[{i}:v:0]setpts=PTS-STARTPTS,trim=start={a}:end={b},setpts=PTS-STARTPTS,"
-                         f"fps={fps}:eof_action=pass,trim=end_frame={frames},setpts=PTS-STARTPTS,"
+            # Preserve the gap from the requested in point to the first usable
+            # frame. Rebasing that frame to zero loses time at every short cut.
+            graph.append(f"[{i}:v:0]setpts=PTS-STARTPTS,settb=AVTB,trim=start={a}:end={b},"
+                         f"setpts=PTS-{round(a*1000000)},fps={fps}:start_time=0:eof_action=pass,"
+                         f"trim=end_frame={frames},setpts=PTS-STARTPTS,"
                          +grade_filter(spec["clips"][i])
                          +f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                          f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"

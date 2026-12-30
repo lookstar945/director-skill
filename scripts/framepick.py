@@ -6,6 +6,7 @@ import statistics
 import subprocess
 from pathlib import Path
 import project_io
+from promptcheck import entry_slots
 from roughcut import require,span,probe,number,label
 
 W,H=96,54
@@ -292,7 +293,7 @@ def _apply(pr,key,path,request,plan,common):
         old=target
     else:
         require(job["kind"]=="video" and label(slot) and slot.startswith("@图片") and slot in job.get("refs",{}),"须指定已有视频图槽")
-        require(pr.jobs[target]["mode"]!="ends" or slot=="@图片1","前镜结果只能作为起幅")
+        require(slot in entry_slots(job,pr.jobs[target]["mode"]),"前镜结果只能作为起幅")
         old=job["refs"][slot]
         require(plan["jobs"][old].get("role")=="frame","仅换实景帧，禁止直接覆盖人物、道具或场景母图")
     require(not request.get("uncertain"),"关键状态仍不确定，请补看近景或另拟参考")
