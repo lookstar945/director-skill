@@ -60,9 +60,9 @@ def begin_direction(name:str, brief:str, locks:list[str], required:dict,
 
 
 @current_tool
-def next_direction(name:str) -> dict[str,Any]:
-    """Resume the current director task with evidence fields, guide names, decisions and version ticket."""
-    return execute("next",project(name))
+def next_direction(name:str, guide:str|None=None) -> dict[str,Any]:
+    """Resume with decisions, guides and ticket. Optionally pass one current guide name to read just its relevant text. Use the same ticket for submit_direction. No separate model required."""
+    return execute("next",project(name),guide=guide)
 
 
 @current_tool

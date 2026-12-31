@@ -1378,6 +1378,15 @@ def dispatch(d, base, path, action, args):
         db = pr.db
     current = next_task(db, pr)
     if action == "next":
+        # A remote host may see the task but cannot open this server's files.
+        guide=args.get("guide")
+        if guide is not None:
+            import director_worker
+            require(isinstance(guide,str) and guide in current.get("guides",[]) and
+                    guide and all(c.isalnum() or c in "-_" for c in guide),
+                    "仅可读取当前任务 guides 中的一项")
+            return dict(task=current["task"],ticket=current["ticket"],guide=guide,
+                        text=director_worker.guide_text(current,guide))
         return current
     require(args.get("ticket") == current["ticket"], "任务或依据已变，请重新 next")
     wf, task = db["workflow"], current["task"]

@@ -32,7 +32,7 @@ description: 影视创作与 AI 视频导演。用于短片、MV、广告、实�
 
 ## 托管制作与复工
 
-实际制片再读[制片交接](references/production-v2.md)和[工程执行](references/engine.md)。核版本、附件、预算和授权，新片 begin_direction，复工 next_direction，[旧工程](references/video-prompt.md#逐镜创作标准)保留原协议。未获授权不领取、不下单、不补拍。
+实际制片再读[制片交接](references/production-v2.md)和[工程执行](references/engine.md)。核版本、附件、预算和授权。用宿主实际列出的工具名，新片 begin_direction，复工 next_direction。当前 Agent 执笔，按 ticket 用 submit_direction 交回。无法读本地参考时用 next_direction 的 guide 取当前专项。无 MCP 按工程执行表走 CLI，只有文本时交稿并说明未执行。未经单独授权不调用 Codex 的 drive_direction。[旧工程](references/video-prompt.md#逐镜创作标准)保留原协议。未获授权不领取、不下单、不补拍。
 
 在授权范围内自主推进。盘点实物、试排全片，再补缺口。若全片依赖一个难镜，优先拿正片这一段验证，看片再展开。按实物重剪，导出后回看同一位置与前后接缝。
 

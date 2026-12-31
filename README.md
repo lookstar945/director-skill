@@ -2,6 +2,30 @@
 
 **影视创作与视频制作**　[创作入口](SKILL.md) ｜ [同一素材的七种拍法](references/creative-lab.md#按观看目的换拍法) ｜ [视觉与音乐](references/visual-flow.md) ｜ [托管制片](references/production-v2.md)
 
+## 多端安装
+
+72 版共用一份源码。将整个 `cinematic-director` 目录放进使用端的技能目录，确保下一层就是 `SKILL.md`。从 GitHub 下载的源码包先把外层目录改成这个名字。不要只复制主文件。已有同名技能时先对比备份，别让多个版本同时被发现。
+
+| 使用端 | 用户技能目录 | connect 的 --agent 值 | 可选的 MCP 配置位置 |
+|---|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | 既有 ~/.codex/skills 可沿用，新装可用 ~/.agents/skills | codex | [config.toml](https://developers.openai.com/codex/mcp/) 的 mcp_servers |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) | ~/.dsh/skills 或 DSH_HOME 下的 skills | dsh | [Cordis 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/mcp-memory.md)，加入对应配置的 cordis.patch.yml 顶层列表或用 --patch 加载 |
+| [Claude Code](https://code.claude.com/docs/en/skills) | ~/.claude/skills | claude | 受信项目 [.mcp.json](https://code.claude.com/docs/en/mcp) 的 mcpServers |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | ~/.gemini/skills | gemini | [settings.json](https://geminicli.com/docs/tools/mcp-server/) 的 mcpServers |
+
+`~` 是用户主目录。支持 .agents/skills 的客户端可共用该处的一份。重新打开会话，请它使用 cinematic-director 写一句无声循环提示词，确认加载的是目标目录。仅创作无需 Python、Codex 或 MCP。其他 Agent 能读文件时，直接指定 SKILL.md 和相对目录即可。
+
+**本地工程**需要能运行脚本的宿主。在技能目录用 Python 3.10+ 运行下列命令。第一条检查环境，第二条只打印所选宿主的配置片段，不安装依赖、不修改设置。
+
+```sh
+python -X utf8 scripts/director.py doctor
+python -X utf8 scripts/director.py connect --agent dsh
+```
+
+**可选 MCP** 用装有 mcp 的解释器运行第二条，按表替换 dsh。本次验证使用 Python 3.11、mcp 1.30.0。命令把本机解释器和脚本的绝对路径写进片段，移动后重新生成。只合并 director 这一项，保留现有设置。不要提交含私人路径或凭据的配置。仅在可信环境启用。媒体分析、剪辑、生成、外部配音与授权音乐另需对应工具、服务和权限，安装技能不会自动获得这些能力。
+
+重连后查 studio_capabilities 的 home 和引擎版本。用同一台机器、同一个 CINE_HOME（默认 ~/CineProjects）接力。无 MCP 可按[工程执行表](references/engine.md)使用 CLI。无本地读取权限的客户端可按需获取当前任务的指南。宿主自行交稿，不会自动启动额外的 Codex 会话。不同平台的模型表现、文件权限、工具名称和上下文上限各有差异。
+
 ## 一场戏里怎么同时用对白、心声和旁白
 
 可以直接说“女匠喊松手时要有发力感，心里想的那一句不能让徒弟听见，成年徒弟的旁白跨两个镜头说完”。导演会逐句确定谁发声、谁能听见、嘴是否动、声音由谁制作。现场表演优先采用能力已核实的视频原声，短心声看闭口和音色，长心声与叙述默认单独配。已有录音和用户指定的方案优先。分镜标为连续的心声或旁白，托管计划会核对是否复用同一条录音，剪辑时再查有没有从头重念。

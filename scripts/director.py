@@ -921,6 +921,25 @@ def perform(pr,action,args,*,only=None):
     return pr.status()
 
 
+def connection(agent):
+    """Print a mergeable stdio fragment for this interpreter. Never mutate host profiles."""
+    cmd=os.path.abspath(sys.executable)
+    args=["-B","-X","utf8",str(Path(__file__).resolve().with_name("director_mcp.py"))]
+    config=dict(command=cmd,args=args)
+    if agent=="codex":
+        return ("[mcp_servers.director]\ncommand = "+json.dumps(cmd,ensure_ascii=False)+
+                "\nargs = "+json.dumps(args,ensure_ascii=False))
+    if agent=="dsh":
+        plugin=dict(id="mcp-cinematic-director",name="@deepseek-ai/dsh-mcp-client",
+                    config=dict(serverName="director",transport="stdio",**config))
+        # A YAML block sequence works as a standalone overlay or an extra list item.
+        return "- insert:\n    - "+json.dumps(plugin,ensure_ascii=False)
+    require(agent in ("claude","gemini"),"请选择客户端")
+    if agent=="claude":
+        config["type"]="stdio"
+    return json.dumps(dict(mcpServers=dict(director=config)),ensure_ascii=False,indent=2)
+
+
 if __name__=="__main__":
     import conductor
     # CLI pipes and BOM-prefixed Windows JSON files use the same UTF-8 contract.
@@ -931,11 +950,19 @@ if __name__=="__main__":
     if sys.stderr and not sys.stderr.isatty():
         sys.stderr.reconfigure(encoding="utf-8")
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=sorted(GLOBAL|conductor.COMMANDS|{"drive","create","revise","run","claim","attach","resolve",
+    parser.add_argument("action",choices=sorted(GLOBAL|conductor.COMMANDS|{"connect","drive","create","revise","run","claim","attach","resolve",
                          "status","read","review","reset","analyze","assemble","render","finish","export"}))
     parser.add_argument("project",nargs="?",type=Path)
     parser.add_argument("--input",help="JSON object file, or - for stdin")
+    parser.add_argument("--agent",choices=["codex","claude","gemini","dsh"],help="print MCP config for connect only")
     args=parser.parse_args()
+    if args.action=="connect":
+        if not args.agent or args.project or args.input:
+            parser.error("connect --agent codex|claude|gemini|dsh")
+        print(connection(args.agent))
+        sys.exit(0)
+    if args.agent:
+        parser.error("--agent requires connect")
     try:
         params=(json.load(sys.stdin,object_pairs_hook=unique) if args.input=="-" else
                 read(Path(args.input)) if args.input else {})

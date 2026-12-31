@@ -80,6 +80,36 @@ class Direction(TestCase):
         return self.send(p, dict(sha256=p["record"]["sha256"], accept=True, note="离线流程测试",
                       usable_for={"布局":"主街窗台位置可辨"}, observed={k: "模拟证据" for k in p.get("observed", [])}))
 
+    def test_host_guide_is_scoped_and_preserves_ticket(self):
+        first=self.start()
+        packet=self.send(first,dict(draft("scope"),craft=["转场"]))
+        self.assertTrue(packet["guides"])
+        before=(self.base/"director.json").read_bytes()
+        with patch.object(worker,"call",side_effect=AssertionError("host writes its own draft")):
+            for guide in packet["guides"]:
+                got=self.do("next",guide=guide)
+                self.assertEqual(got,dict(task=packet["task"],ticket=packet["ticket"],
+                                 guide=guide,text=worker.guide_text(packet,guide)))
+            for invalid in ("", "../SKILL", "missing", ["story"], "C:/guide"):
+                with self.assertRaises(ValueError):
+                    self.do("next",guide=invalid)
+            self.assertEqual(self.do("next"),packet)
+            self.assertEqual((self.base/"director.json").read_bytes(),before)
+            self.assertEqual(self.send(packet,draft("story"))["task"],"design")
+
+    def test_stdio_fragments(self):
+        import sys,os
+        for agent in ("gemini","claude","dsh","codex"):
+            text=d.connection(agent)
+            if agent=="codex":
+                cmd,args=[json.loads(x.split(" = ",1)[1]) for x in text.splitlines()[1:]]
+            else:
+                spec=(json.loads(text.split("    - ",1)[1])["config"] if agent=="dsh" else
+                      json.loads(text)["mcpServers"]["director"])
+                cmd,args=spec["command"],spec["args"]
+            self.assertEqual(cmd,os.path.abspath(sys.executable))
+            self.assertEqual(args,["-B","-X","utf8",str(Path(d.__file__).resolve().with_name("director_mcp.py"))])
+
     def test_all_handoffs(self):
         p = self.approve(self.review())
         self.assertEqual(p["stage"], 4)

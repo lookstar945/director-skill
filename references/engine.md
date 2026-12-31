@@ -2,6 +2,10 @@
 
 ## 导演派工
 
+不同宿主共用下表。在技能根目录运行 `python -X utf8 scripts/director.py doctor`，再按 `python -X utf8 scripts/director.py 动作 工程目录 --input 参数.json` 执行。输入用 UTF-8 JSON 对象，CLI 的工程目录替代 MCP 的 name，空参数可省 --input。无文件可用 --input - 读标准输入。脚本路径按 SKILL.md 所在目录解析，工程保存在技能目录外。跨端复工必须指向同一份工程和同一版工具，一次只让一端写入，未知订单先对账。客户端配置见[多端安装](../README.md#多端安装)。
+
+当前 Agent 从任务包读取 required 与 instructions，按需取专项，直接起草核对后提交。需要独立审片时须由真正没看过答案的观察者完成。缺工具、未见附件或额度不足就保留进度，不用外部模型顶替。
+
 **V2 新建工程** 的任务包带 prompt_version=2。[制片交接](production-v2.md)优先于以下旧版措辞及版式约定。story_beats 可以用 screen 改写表演，ground 和 carry 保留在设计、分镜与实物核对中，光色变量按需。其他版本照原协议。
 
 **返修与重接。** 新托管工程将分段任务与本段剧情、人物状态、相邻切点和实际输入绑定。修改局部动作时按最早受影响步骤 reopen，下一次交回沿用未改变的 ID、已有原件、共同设定及有效版次。全局风格、时地、共用排时或参考链变化仍可能影响多段。用 next 确认是否保留原回执，不手改版本或沿用旧授权。上游改版会阻止过时的完成状态和导出。常规中间复核可复用文件属性未变的哈希，重新打开修订、下单、终审和导出会重读上游文件。
@@ -33,7 +37,7 @@
 | MCP | CLI | 执行约定 |
 |---|---|---|
 | begin_direction | begin | 仅新工程。原故事逐字传 source_text，按[文字预演](story-map.md)交接。传 brief、已确认的 locks 字符串列表、required 最少基础项对象，按 ID 写 role 和 subject，已有锁定原件可加 source。可空但不得删减已知要求。until 选 film 或 assets。仅用户保留决定权时设置 checkpoints，可选 scope、story、design、shots |
-| next_direction | next | 恢复当前任务。读 decisions、minimum、guides 对应的 references 文件、required、instructions 和阻塞原因。专门问题继续按入口查专项规则。必要时用 production_status(full=true) 或 read 查原计划和历史 |
+| next_direction | next | 恢复当前任务。读 decisions、minimum、guides 对应的 references 文件、required、instructions 和阻塞原因。远端可用同一工程名和 guide 取当前 guides 中的一个名字（不带后缀），仅返回该项正文和当前 ticket。若票据与原任务不同，先不带 guide 重新领取。专门问题继续按入口查专项规则。必要时用 production_status(full=true) 或 read 查原计划和历史 |
 | submit_direction | submit | 只交当前 ticket 与 result。返回的 task 决定下一步。回执过期先 next，不能重投。见下表 |
 | confirm_direction | confirm | 仅对 confirm 或 authorize 提交当前 ticket 和真实用户依据 evidence。单笔只给当前任务。批量时同时交 keys 和 count，逐一列出含当前项、同阶段同入口同类的已授权待生成 ID，数量相等。不得将未用授权移给别的角色或其他入口。旧版仅有数量时按原授权重新登记具体任务，已有授权不重复询问。变更计划、回退和返工后重新核对 |
 | reopen_direction | reopen | 交 ticket、最早受影响的 target 及 reason。可回到 scope、story、design、bases、shots、plan、edit。保留原委托与旧记录，撤回受影响的后续决定。目标步骤的 rework 会随复工带回返修原因。仍在途先核单。不得通过回退将错误素材写成已确认要求 |
